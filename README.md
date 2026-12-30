@@ -1,3 +1,11 @@
+> **UniClipboard-LSPosed (`Unic LSP`)** — Enhanced Android fork of [UniClipboard/UniClipboard](https://github.com/UniClipboard/UniClipboard) tailored for **LSPosed / Root** environments:
+> - **Event-driven Direct Background Clipboard**: Automatically uses native `OnPrimaryClipChangedListener` + `setPrimaryClip` (text & images, both directions) when background clipboard access is granted via LSPosed / Noctis whitelist — zero polling, zero overlay focus stealing, zero extra `:clipboard` process.
+> - **Battery Optimization**: Releases `WifiManager.MulticastLock` on screen-off to cut Wi-Fi standby wakeups, and fixes `ClipboardUserService` `ParcelFileDescriptor` leak.
+> - **Fork Auto-Update**: Android in-app updates pull directly from [finalpi/UniClipboard-LSPosed Releases](https://github.com/finalpi/UniClipboard-LSPosed/releases) (`android-update-manifest.json`).
+> - See [FORK_ENHANCEMENTS.md](FORK_ENHANCEMENTS.md) for patch details and clean upstream rebase steps.
+
+---
+
 <div align="center">
 
 <img src="app/desktop/internal/appicons/unic-logo.svg" alt="Unic" width="112" height="112" />

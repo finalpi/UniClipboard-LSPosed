@@ -1,3 +1,11 @@
+> **UniClipboard-LSPosed（应用显示名：`Unic LSP`）** — 基于 [UniClipboard/UniClipboard](https://github.com/UniClipboard/UniClipboard) 的 **LSPosed / Root 增强版 Fork**（极小侵入改动，便于后续直接 `rebase` 同步上游）：
+> - **事件驱动后台剪贴板直通**：配合 LSPosed / Noctis 剪贴板白名单自动启用原生 `OnPrimaryClipChangedListener` 监听与后台 `setPrimaryClip` 写入（**文本 + 图片双向支持**），0 轮询、0 悬浮窗抢焦点、0 额外 `:clipboard` 进程，权限失效自动回退上游模式。
+> - **省电与稳定优化**：息屏自动释放 `WifiManager.MulticastLock` 减少 Wi-Fi 待机唤醒；修复 Shizuku 模式下 `ClipboardUserService` 的 FD 句柄泄漏。
+> - **专属自动更新源**：Android 端内检查更新已切换至本仓库 [GitHub Releases](https://github.com/finalpi/UniClipboard-LSPosed/releases)（`android-update-manifest.json`，无需中转服务器且不受 GitHub API 限流）。
+> - 改动清单与上游同步命令见 [FORK_ENHANCEMENTS.md](FORK_ENHANCEMENTS.md)。
+
+---
+
 <div align="center">
 
 <img src="app/desktop/internal/appicons/unic-logo.svg" alt="Unic" width="112" height="112" />

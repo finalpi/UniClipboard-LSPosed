@@ -1,6 +1,6 @@
-# Fork Enhancements (LSPosed / Root Power & Clipboard)
+# UniClipboard-LSPosed Fork Enhancements
 
-This fork keeps all custom logic isolated in minimal-diff Android native files so rebasing onto upstream `UniClipboard/UniClipboard` remains clean.
+Minimal-diff Android fork of [UniClipboard/UniClipboard](https://github.com/UniClipboard/UniClipboard) (`finalpi/UniClipboard-LSPosed`, launcher display name `Unic LSP`) designed for effortless `git rebase upstream/main`.
 
 ## Changes vs Upstream
 
@@ -13,8 +13,10 @@ This fork keeps all custom logic isolated in minimal-diff Android native files s
    - Releases `uniclipboard-mdns` `WifiManager.MulticastLock` on `ACTION_SCREEN_OFF` and re-acquires it on `ACTION_SCREEN_ON` / unlock to reduce Wi-Fi standby wakeups.
 3. **FD leak fix in `ClipboardUserService.kt`**
    - Closes received `ParcelFileDescriptor` via `destination.use { ... }` in `copyPrimaryClipToFile`.
-4. **Fork CI workflow (`.github/workflows/build-fork-android.yml`)**
-   - Builds `arm64-v8a` Android release APK on push to `main` (Android native path changes), `fork-*` tags, or manual dispatch.
+4. **Fork Identity & Auto-Update Feed**
+   - GitHub repo: `finalpi/UniClipboard-LSPosed`; Android launcher display name: `Unic LSP` (package ID remains `app.uniclipboard.android` for compatibility).
+   - `AppUpdateManager.kt`, `androidUpdater.ts`, and `AboutSection.tsx` point to `https://github.com/finalpi/UniClipboard-LSPosed/releases/latest/download/android-update-manifest.json` and `finalpi/UniClipboard-LSPosed`.
+   - `.github/workflows/build-fork-android.yml` builds `arm64-v8a` APK and publishes `android-update-manifest.json` to GitHub Releases automatically on push to `main`.
 
 ## Syncing with Upstream
 

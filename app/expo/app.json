@@ -56,7 +56,7 @@
       [
         "./plugins/withAppDisplayName.js",
         {
-          "displayName": "Unic"
+          "displayName": "Unic LSP"
         }
       ]
     ]

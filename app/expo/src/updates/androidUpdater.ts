@@ -10,7 +10,7 @@ const AUTO_CHECK_KEY = '@unic:android-updates:auto-check';
 const CHANNEL_KEY = '@unic:android-updates:channel';
 const LAST_CHECK_DATE_KEY = '@unic:android-updates:last-check-date';
 
-const GITHUB_DOWNLOAD_BASE = 'https://github.com/UniClipboard/UniClipboard/releases/download';
+const GITHUB_DOWNLOAD_BASE = 'https://github.com/finalpi/UniClipboard-LSPosed/releases/download';
 
 export interface AndroidUpdateSettings {
   autoCheckUpdate: boolean;

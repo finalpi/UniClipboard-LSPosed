@@ -24,7 +24,7 @@ internal class UpdateDownloadCancelledException : IOException("update download c
 
 internal class AppUpdateManager {
   companion object {
-    private const val DEFAULT_BASE_URL = "https://release.uniclipboard.app"
+    private const val DEFAULT_BASE_URL = "https://github.com/finalpi/UniClipboard-LSPosed/releases/latest/download"
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val MAX_MANIFEST_BYTES = 1 * 1024 * 1024
@@ -117,8 +117,12 @@ internal class AppUpdateManager {
     }
     val base = normalizeBaseUrl(baseUrlOverride)
     val allowedHttp = if (base.startsWith("http://")) base else null
-    val endpoint = "$base/v1/android/$channel.json" +
-      (if (from != null && NUMBERED_VERSION.matches(from)) "?from=$from" else "")
+    val endpoint = if (base.startsWith("https://github.com/")) {
+      "$base/android-update-manifest.json"
+    } else {
+      "$base/v1/android/$channel.json" +
+        (if (from != null && NUMBERED_VERSION.matches(from)) "?from=$from" else "")
+    }
     val conn = openWithRedirects(endpoint, "application/json", allowedHttp)
     try {
       val status = conn.responseCode

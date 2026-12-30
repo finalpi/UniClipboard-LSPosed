@@ -46,7 +46,7 @@ import { SettingsHeroCard } from './SettingsHeroCard';
 import { SettingsListRow } from './SettingsListRow';
 import { SettingsSwitchRow } from './SettingsSwitchRow';
 
-const PROJECT_HOME = 'https://github.com/UniClipboard/UniClipboard';
+const PROJECT_HOME = 'https://github.com/finalpi/UniClipboard-LSPosed';
 
 const ICONS = {
   openInNew: require('../../../assets/icons/open_in_new.xml'),

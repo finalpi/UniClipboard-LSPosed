@@ -8,11 +8,11 @@ on:
         type: boolean
         default: true
   push:
+    tags:
+      - 'v*'
+      - 'android/*'
     branches:
       - main
-    paths:
-      - 'app/expo/**'
-      - '.github/workflows/build-fork-android.yml'
 
 permissions:
   contents: write
@@ -98,8 +98,13 @@ jobs:
           version=$(printf '%s' "$cfg" | jq -er .android.version)
           build=$(printf '%s' "$cfg" | jq -er .android.build_number)
           short_sha="${GITHUB_SHA::7}"
-          tag="fork-v${version}-${build}-${short_sha}"
-          apk_name="unic-android-fork-${version}-${build}-${short_sha}-arm64-v8a.apk"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && -n "${GITHUB_REF_NAME:-}" ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="v${version}"
+          fi
+          safe_tag="${tag//\//-}"
+          apk_name="unic-android-fork-${safe_tag}-${build}-${short_sha}-arm64-v8a.apk"
 
           mkdir -p dist
           aligned=$(mktemp --suffix=.apk)

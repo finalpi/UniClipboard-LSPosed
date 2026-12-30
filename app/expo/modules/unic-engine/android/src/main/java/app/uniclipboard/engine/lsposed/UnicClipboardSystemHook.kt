@@ -106,10 +106,16 @@ internal class UnicClipboardSystemHook(
     workerHandler = null
   }
 
-  private fun registerHook(executable: Executable, hooker: XposedInterface.Hooker) {
+  private class LambdaHooker(
+    private val block: (XposedInterface.Chain) -> Any?,
+  ) : XposedInterface.Hooker {
+    override fun intercept(chain: XposedInterface.Chain): Any? = block(chain)
+  }
+
+  private fun registerHook(executable: Executable, block: (XposedInterface.Chain) -> Any?) {
     val handle = xposed.hook(executable)
       .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-      .intercept(hooker)
+      .intercept(LambdaHooker(block))
     hookHandles += handle
   }
 
@@ -118,7 +124,24 @@ internal class UnicClipboardSystemHook(
       val serviceClazz = Class.forName("com.android.server.clipboard.ClipboardService", false, classLoader)
       var hooked = 0
 
-      // 0. Capture ClipboardService instance & boot completion phase
+      // 0a. Hook ActivityManagerService.finishBooting so screenshot observer always starts after boot
+      runCatching {
+        val amsClazz = Class.forName("com.android.server.am.ActivityManagerService", false, classLoader)
+        amsClazz.declaredMethods
+          .filter { it.name == "finishBooting" }
+          .forEach { method ->
+            registerHook(method) { chain ->
+              val result = chain.proceed()
+              if (bootCompleted.compareAndSet(false, true)) {
+                startScreenshotObserverIfReady()
+              }
+              result
+            }
+            hooked++
+          }
+      }
+
+      // 0b. Capture ClipboardService instance & boot completion phase
       serviceClazz.declaredMethods
         .filter { it.name == "onBootPhase" && it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
         .forEach { method ->
@@ -283,12 +306,24 @@ internal class UnicClipboardSystemHook(
       }.getOrNull()
       if (ctx != null) {
         systemContext = ctx
+        if (!bootCompleted.get() && isSystemBootCompleted()) {
+          bootCompleted.set(true)
+        }
         if (bootCompleted.get() && screenshotObserver == null) {
           startScreenshotObserverIfReady()
         }
       }
+    } else if (screenshotObserver == null && (bootCompleted.get() || isSystemBootCompleted())) {
+      bootCompleted.set(true)
+      startScreenshotObserverIfReady()
     }
   }
+
+  private fun isSystemBootCompleted(): Boolean = runCatching {
+    val sp = Class.forName("android.os.SystemProperties")
+    val get = sp.getMethod("get", String::class.java, String::class.java)
+    (get.invoke(null, "sys.boot_completed", "0") as? String) == "1"
+  }.getOrDefault(false)
 
   private fun ensureSystemContext(): Context? {
     systemContext?.let { return it }

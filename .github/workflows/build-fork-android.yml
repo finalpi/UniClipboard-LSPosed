@@ -151,6 +151,14 @@ jobs:
           unzip -Z1 "dist/${apk_name}" | grep -Fx "META-INF/xposed/java_init.list"
           unzip -Z1 "dist/${apk_name}" | grep -Fx "META-INF/xposed/module.prop"
           unzip -Z1 "dist/${apk_name}" | grep -Fx "META-INF/xposed/scope.list"
+          # Verify R8 preserved UnicLsposedModule & Hooker.intercept(Chain) signature in DEX
+          dex_dump=$(mktemp)
+          "$build_tools/dexdump" "dist/${apk_name}" > "$dex_dump"
+          grep -F "Lapp/uniclipboard/engine/lsposed/UnicLsposedModule;" "$dex_dump"
+          grep -F "Lapp/uniclipboard/engine/lsposed/UnicClipboardSystemHook\$LambdaHooker;" "$dex_dump"
+          grep -A 40 "Lapp/uniclipboard/engine/lsposed/UnicClipboardSystemHook\$LambdaHooker;" "$dex_dump" | grep -F "'intercept'"
+          grep -A 40 "Lapp/uniclipboard/engine/lsposed/UnicClipboardSystemHook\$LambdaHooker;" "$dex_dump" | grep -F "(Lio/github/libxposed/api/XposedInterface\$Chain;)Ljava/lang/Object;"
+          rm -f "$dex_dump"
           (cd dist && sha256sum "${apk_name}" > "${apk_name}.sha256")
           apk_sha256=$(awk '{print $1}' "dist/${apk_name}.sha256")
           apk_size=$(stat -c%s "dist/${apk_name}")

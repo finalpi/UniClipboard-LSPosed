@@ -48,6 +48,7 @@
       "./plugins/withAndroidProcessLifecycle.js",
       "./plugins/withAndroidSupportFloor.js",
       "./plugins/withMobilePackageOptimization.js",
+      "./plugins/withLsposedBuild.js",
       "./plugins/withKeyboardUnicCore.js",
       "./plugins/withAppIntents.js",
       "@bacons/apple-targets",

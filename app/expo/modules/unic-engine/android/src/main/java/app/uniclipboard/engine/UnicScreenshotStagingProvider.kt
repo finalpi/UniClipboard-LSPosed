@@ -37,6 +37,14 @@ class UnicScreenshotStagingProvider : ContentProvider() {
     ) {
       throw SecurityException("Caller uid=$callingUid is not allowed to stage clipboard screenshots")
     }
+    if (method == METHOD_ENSURE_SYNC_ALIVE) {
+      val ctx = context ?: return null
+      val (started, reason) = ensureSyncServiceRunningIfAllowed(ctx)
+      return Bundle(2).apply {
+        putBoolean(RESULT_STARTED, started)
+        putString(RESULT_REASON, reason)
+      }
+    }
     if (method != METHOD_STAGE || extras == null) return null
     val ctx = context ?: return null
 
@@ -101,10 +109,40 @@ class UnicScreenshotStagingProvider : ContentProvider() {
       Log.w(TAG, "FileProvider.getUriForFile failed for ${targetFile.name}", it)
     }.getOrNull() ?: return null
 
+    // If `:sync` was just cold-started by this staging call after an LMK kill, revive sync now
+    // so the staged screenshot is observed and synced immediately.
+    ensureSyncServiceRunningIfAllowed(ctx)
+
     return Bundle(3).apply {
       putString(RESULT_URI, fileProviderUri.toString())
       putString(RESULT_MIME_TYPE, effectiveMime)
       putLong(RESULT_BYTES, copiedBytes)
+    }
+  }
+
+  private fun ensureSyncServiceRunningIfAllowed(ctx: Context): Pair<Boolean, String> {
+    val app = ctx.applicationContext
+    if (!BackgroundSyncPrefs.isEffectivelyEnabled(app)) {
+      return false to "disabled"
+    }
+    if (ServiceStopRecord.lastReason(app) in ServiceStopRecord.USER_CHOSEN) {
+      return false to "user_stopped"
+    }
+    if (BackgroundSyncService.running) {
+      return false to "already_running"
+    }
+    if (!BackgroundSyncPrefs.foregroundNotification(app)) {
+      UnicEngineHost.ensureHeadlessEngineStarted(app)
+      Log.i(TAG, "Self-heal started headless Go Engine without FGS")
+      return true to "headless_started"
+    }
+    return try {
+      BackgroundSyncService.start(app, headlessRecovery = true)
+      Log.i(TAG, "Self-heal started BackgroundSyncService (headless recovery)")
+      true to "fgs_started"
+    } catch (t: Throwable) {
+      Log.w(TAG, "Self-heal failed starting BackgroundSyncService: ${t.javaClass.simpleName}")
+      false to "start_failed"
     }
   }
 
@@ -167,6 +205,7 @@ class UnicScreenshotStagingProvider : ContentProvider() {
 
     const val AUTHORITY_SUFFIX = ".unic.screenshot.staging"
     const val METHOD_STAGE = "stage_screenshot"
+    const val METHOD_ENSURE_SYNC_ALIVE = "ensure_sync_alive"
     const val CACHE_SUBDIR = "lsp-screenshots"
 
     const val EXTRA_FD = "fd"
@@ -178,6 +217,8 @@ class UnicScreenshotStagingProvider : ContentProvider() {
     const val RESULT_URI = "uri"
     const val RESULT_MIME_TYPE = "mimeType"
     const val RESULT_BYTES = "bytes"
+    const val RESULT_STARTED = "started"
+    const val RESULT_REASON = "reason"
 
     private const val MAX_BYTES = 64L * 1024L * 1024L
     private const val MAX_CACHED_FILES = 6

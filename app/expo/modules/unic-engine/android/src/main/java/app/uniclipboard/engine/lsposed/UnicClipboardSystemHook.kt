@@ -1,11 +1,13 @@
 package app.uniclipboard.engine.lsposed
 
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Binder
@@ -14,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.SystemClock
 import android.os.UserHandle
 import android.content.pm.PackageManager
 import android.provider.MediaStore
@@ -49,7 +52,9 @@ internal class UnicClipboardSystemHook(
   @Volatile private var pendingScreenshotCheck: Runnable? = null
 
   private val bootCompleted = AtomicBoolean(false)
+  private val bootRecoveryScheduled = AtomicBoolean(false)
   private val lastAutoCopiedScreenshotId = AtomicLong(-1L)
+  private val lastSelfHealAttemptMs = AtomicLong(0L)
 
   private val lockscreenBypassDepth = ThreadLocal.withInitial { 0 }
   private val inClipChangedBroadcastDepth = ThreadLocal.withInitial { 0 }
@@ -224,6 +229,7 @@ internal class UnicClipboardSystemHook(
             } finally {
               inClipChangedBroadcastDepth.set(((inClipChangedBroadcastDepth.get() ?: 1) - 1).coerceAtLeast(0))
               lockscreenBypassDepth.set(((lockscreenBypassDepth.get() ?: 1) - 1).coerceAtLeast(0))
+              scheduleSelfHealCheck("clip_changed")
             }
           }
           hooked++
@@ -364,10 +370,67 @@ internal class UnicClipboardSystemHook(
         )
         screenshotObserver = obs
         xposed.log(Log.INFO, TAG, "Screenshot auto-copy ContentObserver active")
+        if (bootRecoveryScheduled.compareAndSet(false, true)) {
+          handler.postDelayed(
+            { ensureSyncAliveIfNeeded("boot_fallback") },
+            BOOT_RECOVERY_DELAY_MS,
+          )
+        }
       }.onFailure { err ->
         xposed.log(Log.WARN, TAG, "Failed to register screenshot ContentObserver", err)
       }
     }
+  }
+
+  private fun scheduleSelfHealCheck(reason: String) {
+    if (!bootCompleted.get()) return
+    val now = SystemClock.elapsedRealtime()
+    val last = lastSelfHealAttemptMs.get()
+    if (last != 0L && (now - last) < SELF_HEAL_COOLDOWN_MS) return
+    workerHandler?.post { ensureSyncAliveIfNeeded(reason) }
+  }
+
+  private fun ensureSyncAliveIfNeeded(reason: String) {
+    val ctx = ensureSystemContext() ?: return
+    val now = SystemClock.elapsedRealtime()
+    val last = lastSelfHealAttemptMs.get()
+    if (last != 0L && (now - last) < SELF_HEAL_COOLDOWN_MS) return
+
+    val token = Binder.clearCallingIdentity()
+    try {
+      val targetPkg = resolveInstalledTargetPackage(ctx) ?: return
+      if (isPackageForceStopped(ctx, targetPkg)) return
+      if (isSyncProcessRunning(ctx, targetPkg)) return
+
+      if (!lastSelfHealAttemptMs.compareAndSet(last, now)) return
+      val stagingUri = Uri.parse("content://$targetPkg${UnicScreenshotStagingProvider.AUTHORITY_SUFFIX}")
+      val res = ctx.contentResolver.call(
+        stagingUri,
+        UnicScreenshotStagingProvider.METHOD_ENSURE_SYNC_ALIVE,
+        reason,
+        null,
+      )
+      val started = res?.getBoolean(UnicScreenshotStagingProvider.RESULT_STARTED, false) ?: false
+      val resReason = res?.getString(UnicScreenshotStagingProvider.RESULT_REASON) ?: "null"
+      xposed.log(Log.INFO, TAG, "Self-heal ($reason) for $targetPkg: started=$started reason=$resReason")
+    } catch (t: Throwable) {
+      xposed.log(Log.WARN, TAG, "Self-heal ($reason) failed", t)
+    } finally {
+      Binder.restoreCallingIdentity(token)
+    }
+  }
+
+  private fun isPackageForceStopped(ctx: Context, targetPkg: String): Boolean = runCatching {
+    val info = ctx.packageManager.getApplicationInfo(targetPkg, 0)
+    (info.flags and ApplicationInfo.FLAG_STOPPED) != 0
+  }.getOrDefault(false)
+
+  private fun isSyncProcessRunning(ctx: Context, targetPkg: String): Boolean {
+    val am = ctx.getSystemService(ActivityManager::class.java) ?: return true
+    val targetProc = "$targetPkg:sync"
+    return runCatching {
+      am.runningAppProcesses?.any { it.processName == targetProc } == true
+    }.getOrDefault(true)
   }
 
   private fun scheduleScreenshotScan(handler: Handler, retryIfPending: Boolean) {
@@ -690,6 +753,8 @@ internal class UnicClipboardSystemHook(
   companion object {
     private const val TAG = "UnicLspClip"
     private const val PHASE_BOOT_COMPLETED = 1000
+    private const val BOOT_RECOVERY_DELAY_MS = 15_000L
+    private const val SELF_HEAL_COOLDOWN_MS = 60_000L
 
     private val TARGET_PACKAGES = listOf(
       "app.uniclipboard.android",

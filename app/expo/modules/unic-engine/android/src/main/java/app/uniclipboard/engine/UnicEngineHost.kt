@@ -238,7 +238,9 @@ internal object UnicEngineHost {
         },
       )
     }
-    if (BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU) {
+    if (BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU &&
+      !DirectClipboardEnhancer.isActive(app)
+    ) {
       shizuku(app)
     }
     SmsCodeReceiver.registerDynamic(app)
@@ -825,6 +827,11 @@ internal object UnicEngineHost {
 
   private fun buildAuthorizationState(app: Context, method: ClipboardAccessMethod): JSONObject {
     val obj = JSONObject()
+    if (DirectClipboardEnhancer.isActive(app)) {
+      obj.put("status", "ready")
+      obj.put("monitoring_status", "ready")
+      return obj
+    }
     when (method) {
       ClipboardAccessMethod.OVERLAY_POLLING -> {
         val granted = overlayController?.hasOverlayPermission() == true

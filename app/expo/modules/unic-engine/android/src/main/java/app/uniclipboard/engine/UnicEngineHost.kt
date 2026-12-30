@@ -369,6 +369,7 @@ internal object UnicEngineHost {
     isForeground = true
     overlayController?.setForegroundState(true)
     shizukuController?.setForegroundState(true)
+    DirectClipboardEnhancer.cancelPendingProbe()
     resourceCollector?.recordStateSnapshot()
     val rawApp = appContext ?: context.applicationContext
     if (appContext == null) {
@@ -936,6 +937,7 @@ internal object UnicEngineHost {
   }
 
   private fun isMethodReadyForRead(app: Context, method: ClipboardAccessMethod): Boolean {
+    if (DirectClipboardEnhancer.isActive(app)) return true
     return when (method) {
       ClipboardAccessMethod.OVERLAY_POLLING -> overlayController?.hasOverlayPermission() == true
       ClipboardAccessMethod.OVERLAY_EVENT ->
@@ -948,6 +950,7 @@ internal object UnicEngineHost {
   }
 
   private fun isMethodReadyForWrite(app: Context, method: ClipboardAccessMethod): Boolean {
+    if (DirectClipboardEnhancer.isActive(app)) return true
     return when (method) {
       ClipboardAccessMethod.OVERLAY_POLLING,
       ClipboardAccessMethod.OVERLAY_EVENT -> overlayController?.hasOverlayPermission() == true
@@ -1021,12 +1024,35 @@ internal object UnicEngineHost {
         BackgroundSyncPrefs.automaticCapture(app)
 
     if (!shouldMonitor) {
+      DirectClipboardEnhancer.cancelPendingProbe()
       overlay.stopAll()
       shizukuController?.stopMonitoring()
       RestartNotifier.cancelShizukuUnavailable(app)
       resourceCollector?.recordStateSnapshot()
       resourceCollector?.onStateTransition(engine)
       return
+    }
+
+    if (DirectClipboardEnhancer.isActive(app)) {
+      overlay.stopAll()
+      shizukuController?.stopMonitoring()
+      RestartNotifier.cancelShizukuUnavailable(app)
+      resourceCollector?.recordStateSnapshot()
+      resourceCollector?.onStateTransition(engine)
+      return
+    }
+
+    if (!isForeground) {
+      DirectClipboardEnhancer.scheduleBackgroundProbe(
+        app = app,
+        isStillBackground = { !isForeground && !hasActivityWindowFocus },
+        onStateChanged = {
+          engineScope.launch {
+            reconcileBackgroundMonitors(app)
+            refreshHostCapabilities(app)
+          }
+        },
+      )
     }
 
     when (BackgroundSyncPrefs.clipboardAccessMethod(app)) {
@@ -1065,6 +1091,7 @@ internal object UnicEngineHost {
 
   internal fun activeBackgroundMode(): String? {
     if (isForeground || isEngineSuspended) return null
+    if (DirectClipboardEnhancer.isActive(appContext)) return "direct_native"
     if (overlayController?.isPollingActive() == true) return "overlay_polling"
     if (overlayController?.isEventMonitorActive() == true) return "overlay_event"
     if (shizukuController?.isMonitoringActive() == true) return "shizuku"
@@ -1624,7 +1651,24 @@ internal object UnicEngineHost {
     allowWrite: ((String?) -> Boolean)? = null,
   ): Boolean {
     overlayController?.suppressLogcatBriefly()
+    val clip = ClipData.newPlainText("Unic", text)
     if (!isForeground) {
+      if (DirectClipboardEnhancer.tryDirectWrite(
+          app = app,
+          clip = clip,
+          allowWrite = allowWrite,
+          onMainSync = { block -> onMainSync(block) },
+          rememberWrite = ::rememberClipboardWrite,
+          onFallbackNeeded = {
+            engineScope.launch {
+              reconcileBackgroundMonitors(app)
+              refreshHostCapabilities(app)
+            }
+          },
+        )
+      ) {
+        return true
+      }
       val method = BackgroundSyncPrefs.clipboardAccessMethod(app)
       if (method == ClipboardAccessMethod.SHIZUKU && shizukuController?.hasPermission() == true) {
         if (shizukuController?.writeTextSync(text, allowWrite, ::rememberClipboardWrite) == true) return true
@@ -1633,7 +1677,6 @@ internal object UnicEngineHost {
       }
       return false
     }
-    val clip = ClipData.newPlainText("Unic", text)
     return writeForegroundClipboard(app, clip, allowWrite)
   }
 
@@ -1644,13 +1687,29 @@ internal object UnicEngineHost {
   ): Boolean {
     overlayController?.suppressLogcatBriefly()
     val contentUri = FileProvider.getUriForFile(app, "${app.packageName}.unic.fileprovider", destFile)
+    val clip = ClipData.newUri(app.contentResolver, "Unic", contentUri)
     if (!isForeground) {
+      if (DirectClipboardEnhancer.tryDirectWrite(
+          app = app,
+          clip = clip,
+          allowWrite = allowWrite,
+          onMainSync = { block -> onMainSync(block) },
+          rememberWrite = ::rememberClipboardWrite,
+          onFallbackNeeded = {
+            engineScope.launch {
+              reconcileBackgroundMonitors(app)
+              refreshHostCapabilities(app)
+            }
+          },
+        )
+      ) {
+        return true
+      }
       if (overlayController?.hasOverlayPermission() == true) {
         return overlayController?.writeImageUriSync(contentUri, allowWrite, ::rememberClipboardWrite) == true
       }
       return false
     }
-    val clip = ClipData.newUri(app.contentResolver, "Unic", contentUri)
     return writeForegroundClipboard(app, clip, allowWrite)
   }
 
@@ -1797,6 +1856,19 @@ internal object UnicEngineHost {
       val listener = ClipboardManager.OnPrimaryClipChangedListener {
         if (shareSessionActive) return@OnPrimaryClipChangedListener
         if (!isForeground) {
+          val handledDirect = DirectClipboardEnhancer.onBackgroundClipChanged(
+            app = app,
+            observedVersion = observedClipboardVersion,
+            readClipboard = { readAndroidClipboard(app) },
+            onCaptured = { snapshot -> handleBackgroundClipCaptured(app, snapshot) },
+            onStateChanged = {
+              engineScope.launch {
+                reconcileBackgroundMonitors(app)
+                refreshHostCapabilities(app)
+              }
+            },
+          )
+          if (handledDirect) return@OnPrimaryClipChangedListener
           // While backgrounded, attempting to inspect primaryClip is what prompts Android's
           // ClipboardService to log the denial line for our package when `overlay-event` is active.
           if (BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.OVERLAY_EVENT) {
@@ -1887,6 +1959,7 @@ internal object UnicEngineHost {
       val interactive = !screenOff && isScreenInteractive(app)
       overlayController?.setScreenInteractive(interactive)
       shizukuController?.setScreenInteractive(interactive)
+      BackgroundSyncService.setScreenInteractive(interactive)
       resourceCollector?.recordStateSnapshot(screenState = if (interactive) "on" else "off")
     }
     engineScope.launch {

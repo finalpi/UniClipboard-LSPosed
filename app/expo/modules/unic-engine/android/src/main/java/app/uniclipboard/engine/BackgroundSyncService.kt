@@ -39,6 +39,7 @@ class BackgroundSyncService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    activeInstance = this
     Log.i(TAG, "BackgroundSyncService created (pid=${android.os.Process.myPid()})")
     UnicStartup.noteBackgroundEntry()
     createNotificationChannels()
@@ -155,6 +156,7 @@ class BackgroundSyncService : Service() {
       RestartNotifier.show(this)
     }
     releaseEngineAndLocks()
+    if (activeInstance === this) activeInstance = null
     stoppedByUser = false
     super.onDestroy()
   }
@@ -186,7 +188,18 @@ class BackgroundSyncService : Service() {
     if (holdsEngine) return
     holdsEngine = true
     UnicEngineHost.retainForService(applicationContext)
-    acquireMulticastLock()
+    if (screenInteractive) {
+      acquireMulticastLock()
+    }
+  }
+
+  private fun onScreenInteractiveChanged(interactive: Boolean) {
+    if (!holdsEngine) return
+    if (interactive) {
+      acquireMulticastLock()
+    } else {
+      releaseMulticastLock()
+    }
   }
 
   private fun releaseEngineAndLocks() {
@@ -321,6 +334,17 @@ class BackgroundSyncService : Service() {
 
     @Volatile
     internal var stoppedByUser: Boolean = false
+
+    @Volatile
+    private var activeInstance: BackgroundSyncService? = null
+
+    @Volatile
+    private var screenInteractive: Boolean = true
+
+    internal fun setScreenInteractive(interactive: Boolean) {
+      screenInteractive = interactive
+      activeInstance?.onScreenInteractiveChanged(interactive)
+    }
 
     fun enabled(context: Context): Boolean = BackgroundSyncPrefs.enabled(context)
 

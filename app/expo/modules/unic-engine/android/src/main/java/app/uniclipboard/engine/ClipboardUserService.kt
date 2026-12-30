@@ -169,15 +169,17 @@ class ClipboardUserService : IClipboardUserService.Stub {
   }
 
   override fun copyPrimaryClipToFile(destination: ParcelFileDescriptor, expectedVersion: String): String {
-    if (android.os.Process.myUid() != 2000 || expectedVersion.isEmpty()) return "unavailable"
-    val clip = invokeClipboard("getPrimaryClip") as? ClipData ?: return "unavailable"
-    if (clip.itemCount == 0 || androidClipboardVersion(clip) != expectedVersion) return "source_changed"
-    val uri = clip.getItemAt(0).uri ?: return "unsupported"
-    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return "unsupported"
-    val copied = ShizukuUriReader.copy(uri, destination)
-    if (copied != "ok") return copied
-    val current = invokeClipboard("getPrimaryClip") as? ClipData ?: return "source_changed"
-    return if (androidClipboardVersion(current) == expectedVersion) "ok" else "source_changed"
+    return destination.use { dest ->
+      if (android.os.Process.myUid() != 2000 || expectedVersion.isEmpty()) return "unavailable"
+      val clip = invokeClipboard("getPrimaryClip") as? ClipData ?: return "unavailable"
+      if (clip.itemCount == 0 || androidClipboardVersion(clip) != expectedVersion) return "source_changed"
+      val uri = clip.getItemAt(0).uri ?: return "unsupported"
+      if (uri.scheme != ContentResolver.SCHEME_CONTENT) return "unsupported"
+      val copied = ShizukuUriReader.copy(uri, dest)
+      if (copied != "ok") return copied
+      val current = invokeClipboard("getPrimaryClip") as? ClipData ?: return "source_changed"
+      if (androidClipboardVersion(current) == expectedVersion) "ok" else "source_changed"
+    }
   }
 
   override fun getPrimaryClipVersion(): String? {

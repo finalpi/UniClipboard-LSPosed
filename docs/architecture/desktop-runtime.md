@@ -533,7 +533,11 @@ A late callback must not recreate a dismissed surface.
   hot path reuses the Helper event stream without starting a Cue child.
 * **Quick Panel hold progress ring.** Reuse the configured key reader.
   Start the redraw worker only after the [feedback delay](../contracts/desktop-quick-panel-contract.md).
-  On macOS and Windows, check for simultaneous keys only while a panel hold is eligible.
+  On macOS and Windows, check for simultaneous keys during an eligible hold.
+  On macOS, a modifier binding also samples the session key-down counter
+  and checks for a single stale ordinary key at registration. While idle,
+  refresh the counter and retire that exception when the key reads up.
+  Do not scan the keyboard on every idle tick.
   A combination cancels feedback and activation until the held key is released.
   Release, interruption, unbinding or activation can end a hold. When the
   last pending panel hold ends, release the surface and bitmap and stop the
@@ -1616,7 +1620,7 @@ Each window constructs its own `history.Session`. The session accepts one active
 
 A service event marks only the affected readers. History changes schedule a revision probe. A new revision renews the tag list, counts and candidate catalogues. A peer change updates device facts. A configuration event also covers plugin and backend changes. A sort change yields a new query key. Color changes reuse the current page. The operation reader retains its own schedule. A broken event stream invalidates pending work before the owner applies queued results. The next reconciliation starts with fresh cursors.
 
-On first open, the main window publishes the rows after the auxiliary reads. A failed device candidate read can still prevent that first page from appearing. Quick Panel publishes the rows first and keeps them if the auxiliary read fails. Its metadata reader admits only settings, paired device status and tags. It skips pairing candidates, plugin lists, actions and sync backends. The binding retains raw record references for existing detail and action handlers. The panel uses a separate binding for these controls and opens no main window.
+On first open, the main window publishes the rows after the auxiliary reads. A failed first read, including a failed device candidate lookup, keeps the unfiltered History page in an error state with a Retry button. Until a successful read, the window uses the host language setting and hides the count and sample-copy prompt. A manual retry uses the same read slot as automatic recovery. The error stays visible while that read is pending. Quick Panel publishes the rows first and keeps them if the auxiliary read fails. Its metadata reader admits only settings, paired device status and tags. It skips pairing candidates, plugin lists, actions and sync backends. The binding retains raw record references for existing detail and action handlers. The panel uses a separate binding for these controls and opens no main window.
 
 The `search-contract` process runs both sessions without a renderer. It holds a result while closing and reopening a panel and checks the main selection after recovery. The software list replays pages without a service client. See the [execution record](../exec/desktop-history-search.md).
 

@@ -1,6 +1,8 @@
-> **UniClipboard-LSPosed (`Unic LSP`)** — Enhanced Android fork of [UniClipboard/UniClipboard](https://github.com/UniClipboard/UniClipboard) tailored for **LSPosed / Root** environments:
-> - **Event-driven Direct Background Clipboard**: Automatically uses native `OnPrimaryClipChangedListener` + `setPrimaryClip` (text & images, both directions) when background clipboard access is granted via LSPosed / Noctis whitelist — zero polling, zero overlay focus stealing, zero extra `:clipboard` process.
-> - **Battery Optimization**: Releases `WifiManager.MulticastLock` on screen-off to cut Wi-Fi standby wakeups, and fixes `ClipboardUserService` `ParcelFileDescriptor` leak.
+> **UniClipboard-LSPosed (`Unic LSP`)** — Standalone **LSPosed module** Android fork of [UniClipboard/UniClipboard](https://github.com/UniClipboard/UniClipboard):
+> - **Built-in Standalone LSPosed Module** (enable `Unic LSP` in LSPosed with scope `System Framework / android`, no external module or Shizuku needed):
+>   - **Event-driven Background & Lockscreen Sync**: UID-verified native `OnPrimaryClipChangedListener` + `setPrimaryClip` (text & images, both directions), zero polling, zero overlay focus stealing, zero extra `:clipboard` process, lockscreen isolation for other apps, and paste toast suppression.
+>   - **Screenshot Auto-Copy & Sync**: Observes completed screenshots in MediaStore, stages them into Unic's own `FileProvider`, and writes them to `ClipboardService` under Unic's UID (Android 16 compatible).
+> - **Battery & Stability**: Releases `WifiManager.MulticastLock` on screen-off to cut Wi-Fi standby wakeups, fixes `ClipboardUserService` `ParcelFileDescriptor` leak, and falls back to upstream modes if LSPosed is inactive.
 > - **Fork Auto-Update**: Android in-app updates pull directly from [finalpi/UniClipboard-LSPosed Releases](https://github.com/finalpi/UniClipboard-LSPosed/releases) (`android-update-manifest.json`).
 > - See [FORK_ENHANCEMENTS.md](FORK_ENHANCEMENTS.md) for patch details and clean upstream rebase steps.
 

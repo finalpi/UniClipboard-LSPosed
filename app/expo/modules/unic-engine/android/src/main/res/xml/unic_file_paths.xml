@@ -5,4 +5,5 @@
   <cache-path name="unic_exports" path="unic-cache/exports/" />
   <cache-path name="unic_camera" path="unic-cache/camera/" />
   <cache-path name="unic_updates" path="unic-cache/updates/" />
+  <cache-path name="unic_lsp_screenshots" path="unic-cache/lsp-screenshots/" />
 </paths>

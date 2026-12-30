@@ -1,6 +1,8 @@
-> **UniClipboard-LSPosed（应用显示名：`Unic LSP`）** — 基于 [UniClipboard/UniClipboard](https://github.com/UniClipboard/UniClipboard) 的 **LSPosed / Root 增强版 Fork**（极小侵入改动，便于后续直接 `rebase` 同步上游）：
-> - **事件驱动后台剪贴板直通**：配合 LSPosed / Noctis 剪贴板白名单自动启用原生 `OnPrimaryClipChangedListener` 监听与后台 `setPrimaryClip` 写入（**文本 + 图片双向支持**），0 轮询、0 悬浮窗抢焦点、0 额外 `:clipboard` 进程，权限失效自动回退上游模式。
-> - **省电与稳定优化**：息屏自动释放 `WifiManager.MulticastLock` 减少 Wi-Fi 待机唤醒；修复 Shizuku 模式下 `ClipboardUserService` 的 FD 句柄泄漏。
+> **UniClipboard-LSPosed（应用显示名：`Unic LSP`）** — 基于 [UniClipboard/UniClipboard](https://github.com/UniClipboard/UniClipboard) 的 **独立 LSPosed 模块增强版 Fork**（极小侵入改动，便于后续直接 `rebase` 同步上游）：
+> - **内置独立 LSPosed 模块（免依赖 Noctis / Shizuku / 悬浮窗）**：安装后直接在 LSPosed 启用 `Unic LSP` 并勾选**系统框架（`android`）**重启即可：
+>   - **事件驱动后台 + 锁屏剪贴板同步**：严格校验 Unic UID 放行原生 `OnPrimaryClipChangedListener` 与 `setPrimaryClip`（**文本 + 图片双向支持**），0 轮询、0 悬浮窗抢焦点、0 额外 `:clipboard` 进程，锁屏剪贴板不泄露给其他应用，并屏蔽粘贴提示。
+>   - **截屏自动写入剪贴板并同步**：监听 MediaStore 截屏完成后，经由 Unic 内置 `FileProvider` 暂存并以 Unic UID 写入系统剪贴板，原生兼容 Android 16 粘贴与跨端同步。
+> - **省电与稳定优化**：息屏自动释放 `WifiManager.MulticastLock` 减少 Wi-Fi 待机唤醒；修复 Shizuku 模式下 `ClipboardUserService` 的 FD 句柄泄漏；未启用 LSPosed 时自动平滑回退上游模式。
 > - **专属自动更新源**：Android 端内检查更新已切换至本仓库 [GitHub Releases](https://github.com/finalpi/UniClipboard-LSPosed/releases)（`android-update-manifest.json`，无需中转服务器且不受 GitHub API 限流）。
 > - 改动清单与上游同步命令见 [FORK_ENHANCEMENTS.md](FORK_ENHANCEMENTS.md)。
 

@@ -31,7 +31,7 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
-    consumerProguardFiles "${unpackedAarDir}/proguard.txt", "shizuku-provider-rules.pro"
+    consumerProguardFiles "${unpackedAarDir}/proguard.txt", "shizuku-provider-rules.pro", "lsposed-rules.pro"
   }
   buildFeatures {
     aidl true
@@ -53,6 +53,7 @@ dependencies {
   implementation "dev.rikka.shizuku:provider:$shizukuVersion"
   implementation 'dev.rikka.hidden:compat:4.4.0'
   compileOnly 'dev.rikka.hidden:stub:4.4.0'
+  compileOnly 'io.github.libxposed:api:102.0.0'
   implementation 'androidx.core:core-splashscreen:1.2.0'
   implementation 'androidx.documentfile:documentfile:1.1.0'
   implementation 'com.google.zxing:core:3.5.3'

@@ -1,0 +1,634 @@
+package app.uniclipboard.engine.lsposed
+
+import android.app.KeyguardManager
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.ContentUris
+import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Binder
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
+import android.provider.MediaStore
+import android.util.Log
+import app.uniclipboard.engine.UnicScreenshotStagingProvider
+import io.github.libxposed.api.XposedInterface
+import java.lang.reflect.Executable
+import java.lang.reflect.Field
+import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Self-contained `system_server` ClipboardService hook for UniClipboard-LSPosed (`Unic LSP`):
+ * 1. Allows ONLY Unic (`app.uniclipboard.android` / `.dev`, UID-verified) to read, write, and
+ *    receive `OnPrimaryClipChangedListener` callbacks in the background and while locked.
+ * 2. Suppresses "App pasted from your clipboard" access toast notifications for Unic.
+ * 3. Observes newly completed screenshots in MediaStore, stages them into Unic's own
+ *    `FileProvider` (`UnicScreenshotStagingProvider`), and writes them to `ClipboardService`
+ *    owned by Unic's app UID so both Unic sync and all Android apps can paste them natively.
+ */
+internal class UnicClipboardSystemHook(
+  private val xposed: XposedInterface,
+  private val classLoader: ClassLoader,
+) {
+  private val hookHandles = mutableListOf<XposedInterface.HookHandle>()
+
+  @Volatile private var clipboardServiceInstance: Any? = null
+  @Volatile private var systemContext: Context? = null
+  @Volatile private var workerThread: HandlerThread? = null
+  @Volatile private var workerHandler: Handler? = null
+  @Volatile private var screenshotObserver: ContentObserver? = null
+  @Volatile private var pendingScreenshotCheck: Runnable? = null
+
+  private val bootCompleted = AtomicBoolean(false)
+  private val lastAutoCopiedScreenshotId = AtomicLong(-1L)
+
+  private val lockscreenBypassDepth = ThreadLocal.withInitial { 0 }
+  private val inClipChangedBroadcastDepth = ThreadLocal.withInitial { 0 }
+
+  fun start(savedState: Map<String, Any?>?) {
+    if (savedState != null) {
+      clipboardServiceInstance = savedState[STATE_CLIPBOARD_SERVICE]
+      systemContext = savedState[STATE_SYSTEM_CONTEXT] as? Context
+      (savedState[STATE_LAST_SCREENSHOT_ID] as? Long)?.let { lastAutoCopiedScreenshotId.set(it) }
+      if (savedState[STATE_BOOT_COMPLETED] == true) {
+        bootCompleted.set(true)
+      }
+    }
+
+    val thread = HandlerThread("UnicLspWorker").apply {
+      isDaemon = true
+      start()
+    }
+    workerThread = thread
+    workerHandler = Handler(thread.looper)
+
+    installClipboardHooks()
+
+    if (bootCompleted.get()) {
+      ensureSystemContext()
+      startScreenshotObserverIfReady()
+    }
+  }
+
+  fun captureState(): Map<String, Any?> = hashMapOf(
+    STATE_CLASS_LOADER to classLoader,
+    STATE_CLIPBOARD_SERVICE to clipboardServiceInstance,
+    STATE_SYSTEM_CONTEXT to systemContext,
+    STATE_BOOT_COMPLETED to bootCompleted.get(),
+    STATE_LAST_SCREENSHOT_ID to lastAutoCopiedScreenshotId.get(),
+  )
+
+  fun stop() {
+    val handler = workerHandler
+    val ctx = systemContext
+    if (handler != null) {
+      pendingScreenshotCheck?.let { handler.removeCallbacks(it) }
+      pendingScreenshotCheck = null
+    }
+    screenshotObserver?.let { obs ->
+      if (ctx != null) {
+        runCatching { ctx.contentResolver.unregisterContentObserver(obs) }
+      }
+    }
+    screenshotObserver = null
+
+    hookHandles.forEach { handle -> runCatching { handle.unhook() } }
+    hookHandles.clear()
+
+    workerThread?.quitSafely()
+    workerThread = null
+    workerHandler = null
+  }
+
+  private fun registerHook(executable: Executable, hooker: XposedInterface.Hooker) {
+    val handle = xposed.hook(executable)
+      .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+      .intercept(hooker)
+    hookHandles += handle
+  }
+
+  private fun installClipboardHooks() {
+    runCatching {
+      val serviceClazz = Class.forName("com.android.server.clipboard.ClipboardService", false, classLoader)
+      var hooked = 0
+
+      // 0. Capture ClipboardService instance & boot completion phase
+      serviceClazz.declaredMethods
+        .filter { it.name == "onBootPhase" && it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
+        .forEach { method ->
+          registerHook(method) { chain ->
+            captureServiceAndContext(chain.thisObject)
+            val result = chain.proceed()
+            val phase = (chain.args.getOrNull(0) as? Int) ?: 0
+            if (phase >= PHASE_BOOT_COMPLETED && bootCompleted.compareAndSet(false, true)) {
+              startScreenshotObserverIfReady()
+            }
+            result
+          }
+          hooked++
+        }
+
+      // 1. Hook clipboardAccessAllowed(...) — allow Unic in background & lockscreen; never leak to others
+      serviceClazz.declaredMethods
+        .filter { it.name == "clipboardAccessAllowed" }
+        .forEach { method ->
+          val params = method.parameterTypes
+          val strIdx = params.indexOfFirst { it == String::class.java }
+          val intsAfterStr = params.indices.filter { it > strIdx && params[it] == Int::class.javaPrimitiveType }
+          if (params.isNotEmpty() && params[0] == Int::class.javaPrimitiveType && strIdx >= 1 && intsAfterStr.isNotEmpty()) {
+            val uidIdx = intsAfterStr[0]
+            val userIdx = intsAfterStr.getOrNull(1) ?: -1
+            registerHook(method) { chain ->
+              captureServiceAndContext(chain.thisObject)
+              val args = chain.args
+              val pkg = (args.getOrNull(strIdx) as? String) ?: return@registerHook chain.proceed()
+              val uid = (args.getOrNull(uidIdx) as? Int) ?: return@registerHook chain.proceed()
+              if (uid < 10000) return@registerHook chain.proceed()
+
+              val userId = if (userIdx >= 0) {
+                (args.getOrNull(userIdx) as? Int)?.let { if (it < 0) uid / 100000 else it } ?: (uid / 100000)
+              } else {
+                uid / 100000
+              }
+
+              if (pkg in TARGET_PACKAGES && isUidOwnerOfPkg(uid, pkg)) {
+                return@registerHook true
+              }
+
+              // Prevent lockscreen clip-change broadcasts from leaking to non-Unic apps
+              if ((inClipChangedBroadcastDepth.get() ?: 0) > 0 && isRealDeviceLocked(userId)) {
+                return@registerHook false
+              }
+              chain.proceed()
+            }
+            hooked++
+          }
+        }
+
+      // 2. Hook isDeviceLocked(...) — bypassed strictly inside Unic's call stacks
+      serviceClazz.declaredMethods
+        .filter { it.name == "isDeviceLocked" }
+        .forEach { method ->
+          registerHook(method) { chain ->
+            captureServiceAndContext(chain.thisObject)
+            if ((lockscreenBypassDepth.get() ?: 0) > 0) {
+              return@registerHook false
+            }
+            chain.proceed()
+          }
+          hooked++
+        }
+
+      // 3. Hook sendClipChangedBroadcast(...) — deliver clip updates to Unic even while locked
+      serviceClazz.declaredMethods
+        .filter { it.name == "sendClipChangedBroadcast" }
+        .forEach { method ->
+          registerHook(method) { chain ->
+            captureServiceAndContext(chain.thisObject)
+            lockscreenBypassDepth.set((lockscreenBypassDepth.get() ?: 0) + 1)
+            inClipChangedBroadcastDepth.set((inClipChangedBroadcastDepth.get() ?: 0) + 1)
+            try {
+              chain.proceed()
+            } finally {
+              inClipChangedBroadcastDepth.set(((inClipChangedBroadcastDepth.get() ?: 1) - 1).coerceAtLeast(0))
+              lockscreenBypassDepth.set(((lockscreenBypassDepth.get() ?: 1) - 1).coerceAtLeast(0))
+            }
+          }
+          hooked++
+        }
+
+      // 4. Hook showAccessNotificationLocked(...) — hide noisy paste toast for Unic
+      serviceClazz.declaredMethods
+        .filter { it.name == "showAccessNotificationLocked" }
+        .forEach { method ->
+          val params = method.parameterTypes
+          val strIdx = params.indexOfFirst { it == String::class.java }
+          if (strIdx >= 0) {
+            registerHook(method) { chain ->
+              val pkg = (chain.args.getOrNull(strIdx) as? String) ?: return@registerHook chain.proceed()
+              if (pkg in TARGET_PACKAGES) {
+                return@registerHook defaultEmptyResult(method)
+              }
+              chain.proceed()
+            }
+            hooked++
+          }
+        }
+
+      // 5. Hook ClipboardImpl binder entrypoints so Unic can read/write/listen while locked
+      val implClazz = runCatching {
+        Class.forName("com.android.server.clipboard.ClipboardService\$ClipboardImpl", false, classLoader)
+      }.getOrNull()
+      if (implClazz != null) {
+        val targetMethods = setOf(
+          "getPrimaryClip",
+          "getPrimaryClipDescription",
+          "hasPrimaryClip",
+          "hasClipboardText",
+          "getPrimaryClipSource",
+          "setPrimaryClip",
+          "setPrimaryClipAsPackage",
+          "addPrimaryClipChangedListener",
+        )
+        implClazz.declaredMethods
+          .filter { it.name in targetMethods }
+          .forEach { method ->
+            val strIdx = method.parameterTypes.indexOfFirst { it == String::class.java }
+            if (strIdx >= 0) {
+              registerHook(method) { chain ->
+                if (clipboardServiceInstance == null) {
+                  chain.thisObject?.let { impl ->
+                    readField(impl, "this\$0")?.let { captureServiceAndContext(it) }
+                  }
+                }
+                val callingUid = Binder.getCallingUid()
+                if (callingUid < 10000) return@registerHook chain.proceed()
+                val pkg = (chain.args.getOrNull(strIdx) as? String) ?: return@registerHook chain.proceed()
+                if (pkg !in TARGET_PACKAGES || !isUidOwnerOfPkg(callingUid, pkg)) {
+                  return@registerHook chain.proceed()
+                }
+                lockscreenBypassDepth.set((lockscreenBypassDepth.get() ?: 0) + 1)
+                try {
+                  chain.proceed()
+                } finally {
+                  lockscreenBypassDepth.set(((lockscreenBypassDepth.get() ?: 1) - 1).coerceAtLeast(0))
+                }
+              }
+              hooked++
+            }
+          }
+      }
+
+      xposed.log(Log.INFO, TAG, "Installed $hooked ClipboardService hooks")
+    }.onFailure { err ->
+      xposed.log(Log.WARN, TAG, "Failed to install ClipboardService hooks", err)
+    }
+  }
+
+  private fun captureServiceAndContext(serviceObj: Any?) {
+    if (serviceObj == null) return
+    if (clipboardServiceInstance == null) {
+      clipboardServiceInstance = serviceObj
+    }
+    if (systemContext == null) {
+      val ctx = runCatching {
+        val m = serviceObj.javaClass.getMethod("getContext")
+        m.invoke(serviceObj) as? Context
+      }.getOrNull()
+      if (ctx != null) {
+        systemContext = ctx
+        if (bootCompleted.get() && screenshotObserver == null) {
+          startScreenshotObserverIfReady()
+        }
+      }
+    }
+  }
+
+  private fun ensureSystemContext(): Context? {
+    systemContext?.let { return it }
+    clipboardServiceInstance?.let { captureServiceAndContext(it) }
+    systemContext?.let { return it }
+    val ctx = runCatching {
+      val at = Class.forName("android.app.ActivityThread")
+      val current = at.getMethod("currentActivityThread").invoke(null)
+      at.getMethod("getSystemContext").invoke(current) as? Context
+    }.getOrNull()
+    if (ctx != null) systemContext = ctx
+    return ctx
+  }
+
+  private fun startScreenshotObserverIfReady() {
+    val handler = workerHandler ?: return
+    val ctx = ensureSystemContext() ?: return
+    handler.post {
+      if (screenshotObserver != null) return@post
+      seedLatestScreenshotId(ctx)
+      val obs = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+          scheduleScreenshotScan(handler, retryIfPending = true)
+        }
+
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+          scheduleScreenshotScan(handler, retryIfPending = true)
+        }
+      }
+      runCatching {
+        ctx.contentResolver.registerContentObserver(
+          MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+          true,
+          obs,
+        )
+        screenshotObserver = obs
+        xposed.log(Log.INFO, TAG, "Screenshot auto-copy ContentObserver active")
+      }.onFailure { err ->
+        xposed.log(Log.WARN, TAG, "Failed to register screenshot ContentObserver", err)
+      }
+    }
+  }
+
+  private fun scheduleScreenshotScan(handler: Handler, retryIfPending: Boolean) {
+    pendingScreenshotCheck?.let { handler.removeCallbacks(it) }
+    val r = Runnable {
+      val sawPending = scanAndCopyLatestScreenshot()
+      if (sawPending && retryIfPending) {
+        scheduleScreenshotScan(handler, retryIfPending = false)
+      }
+    }
+    pendingScreenshotCheck = r
+    handler.postDelayed(r, if (retryIfPending) 280L else 650L)
+  }
+
+  private fun seedLatestScreenshotId(ctx: Context) {
+    val token = Binder.clearCallingIdentity()
+    try {
+      ctx.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Images.Media._ID),
+        null,
+        null,
+        "${MediaStore.Images.Media._ID} DESC",
+      )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val latestId = cursor.getLong(0)
+          if (latestId > lastAutoCopiedScreenshotId.get()) {
+            lastAutoCopiedScreenshotId.set(latestId)
+          }
+        }
+      }
+    } catch (_: Throwable) {
+    } finally {
+      Binder.restoreCallingIdentity(token)
+    }
+  }
+
+  private fun scanAndCopyLatestScreenshot(): Boolean {
+    val ctx = ensureSystemContext() ?: return false
+    var sawPendingScreenshot = false
+    val token = Binder.clearCallingIdentity()
+    try {
+      val projection = arrayOf(
+        MediaStore.Images.Media._ID,
+        MediaStore.Images.Media.RELATIVE_PATH,
+        MediaStore.Images.Media.DISPLAY_NAME,
+        MediaStore.Images.Media.MIME_TYPE,
+        MediaStore.Images.Media.IS_PENDING,
+        MediaStore.Images.Media.SIZE,
+        MediaStore.Images.Media.DATE_ADDED,
+        MediaStore.Images.Media.DATE_MODIFIED,
+      )
+      val nowSec = System.currentTimeMillis() / 1000L
+      ctx.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        projection,
+        "${MediaStore.Images.Media.DATE_ADDED} >= ?",
+        arrayOf((nowSec - 30L).toString()),
+        "${MediaStore.Images.Media._ID} DESC",
+      )?.use { cursor ->
+        var inspected = 0
+        while (cursor.moveToNext() && inspected < 8) {
+          inspected++
+          val id = cursor.getLong(0)
+          if (id <= lastAutoCopiedScreenshotId.get()) continue
+          val relPath = cursor.getString(1)
+          val displayName = cursor.getString(2)
+          val mimeType = cursor.getString(3).takeUnless { it.isNullOrBlank() } ?: "image/png"
+          val isPending = cursor.getInt(4)
+          val sizeBytes = cursor.getLong(5)
+          val dateAdded = cursor.getLong(6)
+          val dateModified = cursor.getLong(7)
+
+          if (!looksLikeScreenshot(relPath, displayName)) continue
+          if (isPending != 0 || sizeBytes <= 0L) {
+            sawPendingScreenshot = true
+            continue
+          }
+          val newestTs = maxOf(dateAdded, dateModified)
+          if (newestTs <= 0L || (nowSec - newestTs) > 15L) continue
+
+          lastAutoCopiedScreenshotId.set(id)
+          val mediaUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+          stageAndWriteScreenshotToClipboard(ctx, id, mediaUri, displayName, mimeType)
+          break
+        }
+      }
+    } catch (t: Throwable) {
+      xposed.log(Log.WARN, TAG, "Screenshot auto-copy scan failed", t)
+    } finally {
+      Binder.restoreCallingIdentity(token)
+    }
+    return sawPendingScreenshot
+  }
+
+  private fun looksLikeScreenshot(relativePath: String?, displayName: String?): Boolean {
+    val rel = (relativePath ?: "").trim().replace('\\', '/').lowercase()
+    val name = (displayName ?: "").trim().lowercase()
+    return rel.contains("screenshot") || name.startsWith("screenshot") || name.contains("screenshot")
+  }
+
+  private fun stageAndWriteScreenshotToClipboard(
+    ctx: Context,
+    mediaId: Long,
+    mediaUri: Uri,
+    displayName: String?,
+    mimeType: String,
+  ) {
+    val ownerPkg = resolveInstalledTargetPackage(ctx) ?: return
+    val ownerUid = runCatching { ctx.packageManager.getPackageUid(ownerPkg, 0) }.getOrDefault(-1)
+    if (ownerUid < 10000) return
+
+    val staged = stageScreenshotViaUnicProvider(ctx, ownerPkg, mediaId, mediaUri, displayName, mimeType)
+      ?: return
+    val (stagedUri, resolvedMime) = staged
+
+    val clip = ClipData(
+      ClipDescription("Screenshot", arrayOf(resolvedMime)),
+      ClipData.Item(stagedUri),
+    )
+    val svc = clipboardServiceInstance
+    val written = if (svc != null) {
+      writeClipViaServiceReflection(svc, clip, ownerUid, ownerPkg)
+    } else {
+      false
+    }
+    if (!written) {
+      runCatching {
+        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+      }
+    }
+  }
+
+  private fun stageScreenshotViaUnicProvider(
+    ctx: Context,
+    targetPkg: String,
+    mediaId: Long,
+    mediaUri: Uri,
+    displayName: String?,
+    mimeType: String,
+  ): Pair<Uri, String>? {
+    val stagingUri = Uri.parse("content://$targetPkg${UnicScreenshotStagingProvider.AUTHORITY_SUFFIX}")
+    val pfd = runCatching { ctx.contentResolver.openFileDescriptor(mediaUri, "r") }.getOrNull()
+      ?: return null
+    return try {
+      val extras = Bundle(4).apply {
+        putParcelable(UnicScreenshotStagingProvider.EXTRA_FD, pfd)
+        putLong(UnicScreenshotStagingProvider.EXTRA_MEDIA_ID, mediaId)
+        putString(UnicScreenshotStagingProvider.EXTRA_DISPLAY_NAME, displayName)
+        putString(UnicScreenshotStagingProvider.EXTRA_MIME_TYPE, mimeType)
+      }
+      val result = ctx.contentResolver.call(
+        stagingUri,
+        UnicScreenshotStagingProvider.METHOD_STAGE,
+        null,
+        extras,
+      ) ?: return null
+      val uriStr = result.getString(UnicScreenshotStagingProvider.RESULT_URI)
+        ?.takeIf { it.isNotBlank() } ?: return null
+      val resolvedMime = result.getString(UnicScreenshotStagingProvider.RESULT_MIME_TYPE)
+        ?.takeIf { it.isNotBlank() } ?: mimeType
+      Uri.parse(uriStr) to resolvedMime
+    } catch (t: Throwable) {
+      xposed.log(Log.WARN, TAG, "Staging screenshot via $targetPkg failed", t)
+      null
+    } finally {
+      runCatching { pfd.close() }
+    }
+  }
+
+  private fun resolveInstalledTargetPackage(ctx: Context): String? {
+    for (pkg in TARGET_PACKAGES) {
+      val uid = runCatching { ctx.packageManager.getPackageUid(pkg, 0) }.getOrDefault(-1)
+      if (uid >= 10000) return pkg
+    }
+    return null
+  }
+
+  private fun writeClipViaServiceReflection(
+    svc: Any,
+    clip: ClipData?,
+    ownerUid: Int,
+    sourcePkg: String?,
+  ): Boolean {
+    return runCatching {
+      val clazz = svc.javaClass
+      val lock = readField(svc, "mLock") ?: svc
+      val getClip = clazz.declaredMethods.firstOrNull { m ->
+        m.name == "getClipboardLocked" && (m.parameterTypes.size == 1 || m.parameterTypes.size == 2)
+      }?.apply { isAccessible = true }
+
+      val setMethods = clazz.declaredMethods.filter { it.name == "setPrimaryClipInternalLocked" }
+      val setWithClipObj4 = setMethods.firstOrNull { m ->
+        val p = m.parameterTypes
+        p.size == 4 &&
+          p[1] == ClipData::class.java &&
+          p[2] == Int::class.javaPrimitiveType &&
+          p[3] == String::class.java
+      }?.apply { isAccessible = true }
+      val setWithClipObj3 = setMethods.firstOrNull { m ->
+        val p = m.parameterTypes
+        p.size == 3 &&
+          p[1] == ClipData::class.java &&
+          p[2] == Int::class.javaPrimitiveType
+      }?.apply { isAccessible = true }
+      val setDirect4 = setMethods.firstOrNull { m ->
+        val p = m.parameterTypes
+        p.size == 4 &&
+          p[0] == ClipData::class.java &&
+          p[1] == Int::class.javaPrimitiveType &&
+          p[2] == Int::class.javaPrimitiveType &&
+          p[3] == String::class.java
+      }?.apply { isAccessible = true }
+
+      if (getClip != null && (setWithClipObj4 != null || setWithClipObj3 != null)) {
+        synchronized(lock) {
+          val clipObj = when (getClip.parameterTypes.size) {
+            2 -> getClip.invoke(svc, 0, 0)
+            else -> getClip.invoke(svc, 0)
+          } ?: return@synchronized
+          if (setWithClipObj4 != null) {
+            setWithClipObj4.invoke(svc, clipObj, clip, ownerUid, sourcePkg)
+          } else {
+            setWithClipObj3!!.invoke(svc, clipObj, clip, ownerUid)
+          }
+        }
+        return@runCatching true
+      }
+      if (setDirect4 != null) {
+        synchronized(lock) {
+          setDirect4.invoke(svc, clip, ownerUid, 0, sourcePkg)
+        }
+        return@runCatching true
+      }
+      false
+    }.getOrDefault(false)
+  }
+
+  private fun isUidOwnerOfPkg(uid: Int, pkg: String): Boolean {
+    if (uid < 10000) return false
+    val ctx = ensureSystemContext() ?: return false
+    val token = Binder.clearCallingIdentity()
+    val pkgs = try {
+      ctx.packageManager.getPackagesForUid(uid)?.toList().orEmpty()
+    } catch (_: Throwable) {
+      emptyList()
+    } finally {
+      Binder.restoreCallingIdentity(token)
+    }
+    return pkg in pkgs
+  }
+
+  private fun isRealDeviceLocked(userId: Int): Boolean {
+    val ctx = ensureSystemContext() ?: return false
+    val km = ctx.getSystemService(KeyguardManager::class.java) ?: return false
+    return runCatching {
+      val perUser = KeyguardManager::class.java.methods.firstOrNull {
+        it.name == "isDeviceLocked" && it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType
+      }
+      if (perUser != null) {
+        (perUser.invoke(km, userId) as? Boolean) ?: km.isDeviceLocked
+      } else {
+        km.isDeviceLocked
+      }
+    }.getOrElse { km.isDeviceLocked }
+  }
+
+  private fun readField(target: Any, name: String): Any? {
+    var cur: Class<*>? = target.javaClass
+    while (cur != null) {
+      val f: Field? = runCatching { cur.getDeclaredField(name) }.getOrNull()
+      if (f != null) {
+        f.isAccessible = true
+        return runCatching { f.get(target) }.getOrNull()
+      }
+      cur = cur.superclass
+    }
+    return null
+  }
+
+  private fun defaultEmptyResult(method: Method): Any? = when (method.returnType) {
+    Boolean::class.javaPrimitiveType, Boolean::class.javaObjectType -> false
+    Int::class.javaPrimitiveType, Int::class.javaObjectType -> 0
+    else -> null
+  }
+
+  companion object {
+    private const val TAG = "UnicLspClip"
+    private const val PHASE_BOOT_COMPLETED = 1000
+
+    private val TARGET_PACKAGES = listOf(
+      "app.uniclipboard.android",
+      "app.uniclipboard.android.dev",
+    )
+
+    const val STATE_CLASS_LOADER = "classLoader"
+    const val STATE_CLIPBOARD_SERVICE = "clipboardService"
+    const val STATE_SYSTEM_CONTEXT = "systemContext"
+    const val STATE_BOOT_COMPLETED = "bootCompleted"
+    const val STATE_LAST_SCREENSHOT_ID = "lastScreenshotId"
+  }
+}

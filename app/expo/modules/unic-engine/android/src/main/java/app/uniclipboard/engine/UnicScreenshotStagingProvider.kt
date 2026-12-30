@@ -43,6 +43,7 @@ class UnicScreenshotStagingProvider : ContentProvider() {
     val mediaId = extras.getLong(EXTRA_MEDIA_ID, 0L)
     val displayName = extras.getString(EXTRA_DISPLAY_NAME)
     val rawMime = extras.getString(EXTRA_MIME_TYPE)
+    val mediaUriStr = extras.getString(EXTRA_MEDIA_URI)
 
     @Suppress("DEPRECATION")
     val pfd: ParcelFileDescriptor? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -50,7 +51,11 @@ class UnicScreenshotStagingProvider : ContentProvider() {
     } else {
       extras.getParcelable(EXTRA_FD)
     }
-    if (pfd == null) return null
+    val mediaUri = mediaUriStr?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    if (pfd == null && mediaUri == null) {
+      Log.w(TAG, "Missing both fd and mediaUri for screenshot mediaId=$mediaId")
+      return null
+    }
 
     val effectiveMime = normalizeMimeType(rawMime, displayName)
     val fileName = resolveStagedFileName(mediaId, displayName, effectiveMime)
@@ -59,13 +64,20 @@ class UnicScreenshotStagingProvider : ContentProvider() {
     val tempFile = File(stageDir, "$fileName.tmp")
 
     val copiedBytes = try {
-      val copied = pfd.use { descriptor ->
-        FileInputStream(descriptor.fileDescriptor).use { input ->
-          copyBoundedToTemp(input, tempFile)
+      val copied = if (pfd != null) {
+        pfd.use { descriptor ->
+          FileInputStream(descriptor.fileDescriptor).use { input ->
+            copyBoundedToTemp(input, tempFile)
+          }
         }
+      } else {
+        ctx.contentResolver.openInputStream(mediaUri!!)?.use { input ->
+          copyBoundedToTemp(input, tempFile)
+        } ?: 0L
       }
       if (copied <= 0L) {
         tempFile.delete()
+        Log.w(TAG, "Copied 0 bytes for screenshot mediaId=$mediaId uri=$mediaUriStr")
         return null
       }
       if (targetFile.exists()) targetFile.delete()
@@ -75,9 +87,9 @@ class UnicScreenshotStagingProvider : ContentProvider() {
       }
       copied
     } catch (t: Throwable) {
-      runCatching { pfd.close() }
+      runCatching { pfd?.close() }
       runCatching { tempFile.delete() }
-      Log.w(TAG, "Failed staging screenshot mediaId=$mediaId", t)
+      Log.w(TAG, "Failed staging screenshot mediaId=$mediaId uri=$mediaUriStr", t)
       return null
     }
 
@@ -158,6 +170,7 @@ class UnicScreenshotStagingProvider : ContentProvider() {
     const val CACHE_SUBDIR = "lsp-screenshots"
 
     const val EXTRA_FD = "fd"
+    const val EXTRA_MEDIA_URI = "mediaUri"
     const val EXTRA_MEDIA_ID = "mediaId"
     const val EXTRA_DISPLAY_NAME = "displayName"
     const val EXTRA_MIME_TYPE = "mimeType"

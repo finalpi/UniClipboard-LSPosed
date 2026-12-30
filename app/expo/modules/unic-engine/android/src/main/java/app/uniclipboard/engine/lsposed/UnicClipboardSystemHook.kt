@@ -9,10 +9,13 @@ import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.UserHandle
+import android.content.pm.PackageManager
 import android.provider.MediaStore
 import android.util.Log
 import app.uniclipboard.engine.UnicScreenshotStagingProvider
@@ -486,15 +489,47 @@ internal class UnicClipboardSystemHook(
       ClipData.Item(stagedUri),
     )
     val svc = clipboardServiceInstance
-    val written = if (svc != null) {
+    var written = if (svc != null) {
       writeClipViaServiceReflection(svc, clip, ownerUid, ownerPkg)
     } else {
       false
     }
     if (!written) {
-      runCatching {
+      written = runCatching {
         ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-      }
+        true
+      }.getOrDefault(false)
+    }
+    xposed.log(
+      Log.INFO,
+      TAG,
+      "Auto-copied screenshot mediaId=$mediaId written=$written pkg=$ownerPkg mime=$resolvedMime",
+    )
+  }
+
+  private fun ensureMediaReadPermission(ctx: Context, targetPkg: String) {
+    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      "android.permission.READ_MEDIA_IMAGES"
+    } else {
+      "android.permission.READ_EXTERNAL_STORAGE"
+    }
+    val alreadyGranted = runCatching {
+      ctx.packageManager.checkPermission(perm, targetPkg) == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+    if (alreadyGranted) return
+
+    runCatching {
+      val grantMethod = PackageManager::class.java.getMethod(
+        "grantRuntimePermission",
+        String::class.java,
+        String::class.java,
+        UserHandle::class.java,
+      )
+      val user0 = UserHandle::class.java.getMethod("of", Int::class.javaPrimitiveType).invoke(null, 0) as UserHandle
+      grantMethod.invoke(ctx.packageManager, targetPkg, perm, user0)
+      xposed.log(Log.INFO, TAG, "Auto-granted $perm to $targetPkg for screenshot staging")
+    }.onFailure { err ->
+      xposed.log(Log.WARN, TAG, "Failed to auto-grant $perm to $targetPkg", err)
     }
   }
 
@@ -506,12 +541,11 @@ internal class UnicClipboardSystemHook(
     displayName: String?,
     mimeType: String,
   ): Pair<Uri, String>? {
+    ensureMediaReadPermission(ctx, targetPkg)
     val stagingUri = Uri.parse("content://$targetPkg${UnicScreenshotStagingProvider.AUTHORITY_SUFFIX}")
-    val pfd = runCatching { ctx.contentResolver.openFileDescriptor(mediaUri, "r") }.getOrNull()
-      ?: return null
     return try {
       val extras = Bundle(4).apply {
-        putParcelable(UnicScreenshotStagingProvider.EXTRA_FD, pfd)
+        putString(UnicScreenshotStagingProvider.EXTRA_MEDIA_URI, mediaUri.toString())
         putLong(UnicScreenshotStagingProvider.EXTRA_MEDIA_ID, mediaId)
         putString(UnicScreenshotStagingProvider.EXTRA_DISPLAY_NAME, displayName)
         putString(UnicScreenshotStagingProvider.EXTRA_MIME_TYPE, mimeType)
@@ -521,17 +555,19 @@ internal class UnicClipboardSystemHook(
         UnicScreenshotStagingProvider.METHOD_STAGE,
         null,
         extras,
-      ) ?: return null
+      )
+      if (result == null) {
+        xposed.log(Log.WARN, TAG, "Staging provider returned null for mediaId=$mediaId via $targetPkg")
+        return null
+      }
       val uriStr = result.getString(UnicScreenshotStagingProvider.RESULT_URI)
         ?.takeIf { it.isNotBlank() } ?: return null
       val resolvedMime = result.getString(UnicScreenshotStagingProvider.RESULT_MIME_TYPE)
         ?.takeIf { it.isNotBlank() } ?: mimeType
       Uri.parse(uriStr) to resolvedMime
     } catch (t: Throwable) {
-      xposed.log(Log.WARN, TAG, "Staging screenshot via $targetPkg failed", t)
+      xposed.log(Log.WARN, TAG, "Staging screenshot via $targetPkg failed for mediaId=$mediaId", t)
       null
-    } finally {
-      runCatching { pfd.close() }
     }
   }
 

@@ -9,8 +9,8 @@ on:
         default: true
   push:
     tags:
+      - 'android/v*'
       - 'v*'
-      - 'android/*'
     branches:
       - main
 
@@ -22,8 +22,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    name: Resolve Upstream Android Version & Check Build Needed
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.resolve.outputs.should_build }}
+      version: ${{ steps.resolve.outputs.version }}
+      build: ${{ steps.resolve.outputs.build }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and decide whether to build
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cfg=$(python3 -B tools/release/mobile.py config)
+          version=$(printf '%s' "$cfg" | jq -er .android.version)
+          build=$(printf '%s' "$cfg" | jq -er .android.build_number)
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && -n "${GITHUB_REF_NAME:-}" ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="android/v${version}-build.${build}"
+          fi
+
+          should_build="false"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" || "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            should_build="true"
+            echo "Build triggered by ${EVENT_NAME} (${tag})."
+          elif ! gh release view "$tag" >/dev/null 2>&1; then
+            should_build="true"
+            echo "Release ${tag} does not exist yet; building."
+          elif [[ -z "${BEFORE_SHA:-}" || "${BEFORE_SHA}" == "0000000000000000000000000000000000000000" ]]; then
+            should_build="true"
+            echo "No previous SHA; building."
+          else
+            changed=$(git diff --name-only "${BEFORE_SHA}" "${GITHUB_SHA}" || true)
+            if printf '%s\n' "$changed" | grep -Eq '^(app/expo/|bindings/|engine/|internal/|go\.mod|go\.sum|release/products\.toml|\.github/workflows/build-fork-android\.yml)'; then
+              should_build="true"
+              echo "Android/shared files changed; rebuilding ${tag}."
+            else
+              echo "Only desktop/iOS/docs files changed and ${tag} already exists; skipping Android build."
+            fi
+          fi
+
+          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "build=${build}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
   build-arm64:
     name: Build Fork Android APK (arm64-v8a)
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -91,20 +149,16 @@ jobs:
           FORK_KEY_ALIAS: ${{ secrets.FORK_KEY_ALIAS }}
           FORK_KEY_PASSWORD: ${{ secrets.FORK_KEY_PASSWORD }}
           REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+          BUILD_NUM: ${{ needs.check.outputs.build }}
+          RELEASE_TAG: ${{ needs.check.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          cfg=$(python3 -B tools/release/mobile.py config)
-          version=$(printf '%s' "$cfg" | jq -er .android.version)
-          build=$(printf '%s' "$cfg" | jq -er .android.build_number)
-          short_sha="${GITHUB_SHA::7}"
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && -n "${GITHUB_REF_NAME:-}" ]]; then
-            tag="${GITHUB_REF_NAME}"
-          else
-            tag="v${version}"
-          fi
-          safe_tag="${tag//\//-}"
-          apk_name="unic-android-fork-${safe_tag}-${build}-${short_sha}-arm64-v8a.apk"
+          version="${VERSION}"
+          build="${BUILD_NUM}"
+          tag="${RELEASE_TAG}"
+          apk_name="unic-android-${version}-${build}-arm64-v8a.apk"
 
           mkdir -p dist
           aligned=$(mktemp --suffix=.apk)
@@ -207,14 +261,18 @@ jobs:
         if: github.event_name == 'push' || inputs.create_release == true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.pkg.outputs.version }}
+          BUILD_NUM: ${{ steps.pkg.outputs.build }}
           TAG: ${{ steps.pkg.outputs.tag }}
           APK_NAME: ${{ steps.pkg.outputs.apk_name }}
           APK_SHA256: ${{ steps.pkg.outputs.apk_sha256 }}
           SIGN_MODE: ${{ steps.pkg.outputs.sign_mode }}
         run: |
+          title="Unic Android ${VERSION} (build ${BUILD_NUM}) - LSPosed"
           cat > release_notes.md <<EOF
-          ## UniClipboard-LSPosed (${TAG})
+          ## ${title}
 
+          - 对齐上游版本号与标签：\`${TAG}\`
           - **内置独立 LSPosed 模块（免依赖 Noctis / Shizuku / 悬浮窗）**：在 LSPosed 中启用 \`Unic LSP\` 并勾选 **系统框架（android）** 后重启一次，即可独享以下能力：
             - 后台与**锁屏状态下**的文本/图片双向事件驱动剪贴板同步（严格校验 Unic UID，不向其他应用泄露锁屏剪贴板）；
             - **截屏自动写入剪贴板并同步**（通过内置 \`UnicScreenshotStagingProvider\` 暂存至 Unic 自身 \`FileProvider\` 并以 Unic UID 归属，兼容 Android 16 粘贴与跨端同步）；
@@ -228,11 +286,12 @@ jobs:
           APK: \`${APK_NAME}\` · SHA-256: \`${APK_SHA256}\` · Sign: \`${SIGN_MODE}\`
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "UniClipboard-LSPosed ${TAG}" --notes-file release_notes.md
+            gh release edit "$TAG" --title "$title" --notes-file release_notes.md --latest
             gh release upload "$TAG" "dist/${APK_NAME}" "dist/${APK_NAME}.sha256" "dist/android-update-manifest.json" --clobber
           else
             gh release create "$TAG" "dist/${APK_NAME}" "dist/${APK_NAME}.sha256" "dist/android-update-manifest.json" \
-              --title "UniClipboard-LSPosed ${TAG}" \
+              --target "$GITHUB_SHA" \
+              --title "$title" \
               --notes-file release_notes.md \
               --latest
           fi

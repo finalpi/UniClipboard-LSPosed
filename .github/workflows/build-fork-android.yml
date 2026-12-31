@@ -32,15 +32,12 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Resolve version and decide whether to build
         id: resolve
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
@@ -59,18 +56,9 @@ jobs:
             echo "Build triggered by ${EVENT_NAME} (${tag})."
           elif ! gh release view "$tag" >/dev/null 2>&1; then
             should_build="true"
-            echo "Release ${tag} does not exist yet; building."
-          elif [[ -z "${BEFORE_SHA:-}" || "${BEFORE_SHA}" == "0000000000000000000000000000000000000000" ]]; then
-            should_build="true"
-            echo "No previous SHA; building."
+            echo "Upstream Android release ${tag} does not exist yet on fork; building."
           else
-            changed=$(git diff --name-only "${BEFORE_SHA}" "${GITHUB_SHA}" || true)
-            if printf '%s\n' "$changed" | grep -Eq '^(app/expo/|bindings/|engine/|internal/|go\.mod|go\.sum|release/products\.toml|\.github/workflows/build-fork-android\.yml)'; then
-              should_build="true"
-              echo "Android/shared files changed; rebuilding ${tag}."
-            else
-              echo "Only desktop/iOS/docs files changed and ${tag} already exists; skipping Android build."
-            fi
+            echo "Release ${tag} already exists; skipping until upstream releases a new Android version/build."
           fi
 
           echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"

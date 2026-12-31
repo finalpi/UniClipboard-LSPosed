@@ -51,6 +51,8 @@ paths:
   - app/desktop/internal/desktophost/startup.go
   - app/desktop/internal/helper/startup_telemetry.go
   - app/desktop/cmd/unic-desktop/diagnostics_actions.go
+  - app/desktop/internal/desktopapp/reports
+  - app/desktop/internal/desktopui/reportui
   - internal/logarchive
   - e2e/cli/logs_export_e2e_test.go
   - app/service/cmd/unic/requirements.go
@@ -70,14 +72,17 @@ paths:
   - bindings/mobile/resource.go
   - bindings/e2e/mobile-diagnostics
   - bindings/scripts/build-mobile.sh
-  - app/expo/modules/unic-engine/ios/ResourcePowerCollector.swift
-  - app/expo/modules/unic-engine/ios/MetricKitSubscriber.swift
-  - app/expo/modules/unic-engine/ios/UnicEngineModule.swift
-  - app/expo/targets/keyboard/KeyboardResourceCollector.swift
+  - app/ios/Host/ResourcePowerCollector.swift
+  - app/ios/Host/MetricKitSubscriber.swift
+  - app/ios/Host/MetricKitReports.swift
+  - app/ios/Host/EngineHost.swift
+  - app/ios/Host/EngineHostDiagnostics.swift
+  - app/ios/Host/EngineHostStartup.swift
+  - app/ios/Host/EngineHostLifecycle.swift
+  - app/ios/Extensions/keyboard/KeyboardResourceCollector.swift
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
-  - app/expo/src/screens/settings/DiagnosticsSettings.tsx
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
-  - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
+  - app/ios/Unic/RootSettings.swift
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
   - app/expo/src/lib/errorTracking.tsx
 ---
@@ -184,6 +189,8 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Receive admission records malformed part sizes, over-limit headers, or mismatched totals as categorical `rejected` outcomes (`invalid_argument`, `limit_exceeded`, `resource_exhausted`) before reserving resources. External channels supply their actual part byte lengths. No rejected bytes, source identity or raw error text enters the record.
 - Receive failures/rejections and failed peer sends emit `WARN` `pipeline.failed` logs using only the allowlisted `stage`, `result`, `backend`, `content_kind`, and `code` attributes. Built-in peer-session body read/write idle timeouts are preserved as `timeout` across session close reasons, Engine diagnostics, and Operation target errors.
 - Local `WARN` records named `sync.lan_discovery` identify the failed step, address family and reason category when LAN listener setup fails or the built-in mDNS responder or browser exits with an error. The Bonjour publisher, resolver and native browser bridge report terminal errors on the same local channel. Debug records distinguish a native registration or browse start from a portable multicast write. Preserve only approved operation names and numeric error codes. The [log handler](../../internal/observability/logs.go) drops incomplete records and excludes this event from telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
+- The local handler also accepts `clipboard.handoff` from marked clipboard submissions. It retains only origin and the sync decision. A queued decision does not confirm delivery.
+- After publication, History sends at most one `history.decision` through the [local handler](../../internal/observability/history_log.go). Joins and exact or rich-text reuse appear at INFO. At DEBUG a miss can compare against one previous in-memory sample. No clipboard bytes are read for diagnostics. The record excludes content, file names, device identities and stored IDs. The remote bridge never receives it. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - Local `INFO` records named `sync.peer_send` show queue wait, route decisions, time to first receiver progress and terminal failures, including failures before route selection. Mobile extensions also log rejected history submissions without a queued operation. Ordinary route decisions can include the LAN setup result, elapsed LAN time and the initial passive P2P observation before preflight. The [LAN readiness probe](../../engine/internal/transport/lan/approved.go) distinguishes a faster peer from a timeout or lost connection. Fallback retains the result and the time spent waiting for LAN. A later session replacement does not update that snapshot. An unknown path can carry a freshness or session reason. The local queue retains these records independently of telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - Desktop and mobile diagnostic archives include retained `sync.connection` startup failures (`network_start` and `listener_start` with `result=failed`) at local `WARN` level, and include all other `sync.connection` and `sync.transfer` records at local `DEBUG` level when local debug logging is active. `sync.connection` covers Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, network-change handling, and liveness probes (distinguishing local frame writes, received frames, and expired response waits). `sync.transfer` records per-transfer P2P direction, content kind, result, transport path (`direct`, `derp`, `peer_relay`, or `unknown`), declared/transferred byte counts, and stage durations (`total_ms`, `body_ms`, plus outgoing `write_slot_ms`, `ack_ms`, and `receipt_stage`). Both use the local log queue independently of telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. A storage address rejection can include the blocked IP in `blocked_ip` on local send or receive events, including in a user-exported archive. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
@@ -243,6 +250,26 @@ worker/SDK/transport cleanup. A child (including a pending receipt's retained
 trace context) cannot attach to a re-enabled generation. Local process totals
 expose drops and finite export failures in `traces` state; health metrics
 include `signal=traces` when metrics are enabled.
+
+## Desktop support reports
+
+Desktop shares a filtered report only after the user reviews the summary and
+confirms the upload. [Local log selection](../../internal/logarchive/export.go)
+is shared with offline export. [The client](../../app/desktop/internal/desktopapp/reports)
+uses the [support report contract](../contracts/observability-contract.md#desktop-support-reports)
+to select fields and contact the dedicated reports origin. It reads the
+[network proxy](../contracts/local-service-config-contract.md#network-proxy)
+from the active profile before each upload, status check, retry and deletion.
+The startup error screen uses the same client without relying on the service.
+The request deadline includes automatic proxy selection. A synchronous
+system lookup may finish later. It receives only the origin and cannot
+dispatch a request. Each client allows at most one such lookup at a time.
+A failed manual proxy never triggers a direct connection. If local proxy
+validation blocks a retry before dispatch, the same snapshot remains
+eligible within the original retry window. Each operation
+has its own key under the private profile's `support-reports` directory.
+Neither the ZIP nor the key is shared with support. Only an explicit copy
+action writes the public ID to the clipboard.
 
 ## Offline log archive
 

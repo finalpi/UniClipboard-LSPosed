@@ -193,10 +193,16 @@ jobs:
           unzip -Z1 "dist/${apk_name}" | grep -Fx "META-INF/xposed/java_init.list"
           unzip -Z1 "dist/${apk_name}" | grep -Fx "META-INF/xposed/module.prop"
           unzip -Z1 "dist/${apk_name}" | grep -Fx "META-INF/xposed/scope.list"
-          # Verify R8 preserved UnicLsposedModule & Hooker.intercept(Chain) signature in DEX
+          "$build_tools/aapt2" dump xmltree "dist/${apk_name}" --file AndroidManifest.xml | grep -F "app.uniclipboard.engine.lsposed.LspSettingsActivity"
+          "$build_tools/aapt2" dump xmltree "dist/${apk_name}" --file AndroidManifest.xml | grep -F "de.robv.android.xposed.category.MODULE_SETTINGS"
+          "$build_tools/aapt2" dump xmltree "dist/${apk_name}" --file AndroidManifest.xml | grep -F "android.app.shortcuts"
+          "$build_tools/aapt2" dump resources "dist/${apk_name}" | grep -F "xml/unic_lsp_shortcuts"
+          # Verify R8 preserved UnicLsposedModule, LspSettingsActivity & Hooker.intercept(Chain) signature in DEX
           dex_dump=$(mktemp)
           "$build_tools/dexdump" "dist/${apk_name}" > "$dex_dump"
           grep -F "Lapp/uniclipboard/engine/lsposed/UnicLsposedModule;" "$dex_dump"
+          grep -F "Lapp/uniclipboard/engine/lsposed/LspSettingsActivity;" "$dex_dump"
+          grep -F "Lapp/uniclipboard/engine/lsposed/LspConfigStore;" "$dex_dump"
           grep -F "Lapp/uniclipboard/engine/lsposed/UnicClipboardSystemHook\$LambdaHooker;" "$dex_dump"
           grep -A 40 "Lapp/uniclipboard/engine/lsposed/UnicClipboardSystemHook\$LambdaHooker;" "$dex_dump" | grep -F "'intercept'"
           grep -A 40 "Lapp/uniclipboard/engine/lsposed/UnicClipboardSystemHook\$LambdaHooker;" "$dex_dump" | grep -F "(Lio/github/libxposed/api/XposedInterface\$Chain;)Ljava/lang/Object;"
@@ -265,6 +271,7 @@ jobs:
             - 后台与**锁屏状态下**的文本/图片双向事件驱动剪贴板同步（严格校验 Unic UID，不向其他应用泄露锁屏剪贴板）；
             - **截屏自动写入剪贴板并同步**（通过内置 \`UnicScreenshotStagingProvider\` 暂存至 Unic 自身 \`FileProvider\` 并以 Unic UID 归属，兼容 Android 16 粘贴与跨端同步）；
             - 隐藏 Unic 后台同步时系统弹出的“已粘贴剪贴板”提示。
+          - **独立 LSPosed 增强设置页（零冲突，实时热生效）**：从 LSPosed 模块右侧齿轮或桌面长按 Unic 图标的「LSP 设置」快捷方式进入，可实时查看 \`system_server\` Hook 运行状态，并热切换 4 项开关（屏蔽粘贴提示 / 截屏自动复制同步 / 锁屏允许后台同步 / 息屏释放 MulticastLock 省电），无需重启。
           - 息屏自动释放 \`WifiManager.MulticastLock\`，降低 Wi-Fi 待机唤醒耗电。
           - 修复 \`ClipboardUserService.copyPrimaryClipToFile\` 接收 FD 未关闭导致的句柄泄漏。
           - 自动更新源已切换至本仓库 GitHub Releases（\`android-update-manifest.json\`）。

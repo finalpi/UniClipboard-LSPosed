@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import app.uniclipboard.engine.lsposed.LspConfigStore
 
 /**
  * Long-running Android foreground service keeping the in-process Go Engine and background
@@ -188,14 +189,14 @@ class BackgroundSyncService : Service() {
     if (holdsEngine) return
     holdsEngine = true
     UnicEngineHost.retainForService(applicationContext)
-    if (screenInteractive) {
+    if (screenInteractive || !LspConfigStore.isScreenOffReleaseMulticast(applicationContext)) {
       acquireMulticastLock()
     }
   }
 
   private fun onScreenInteractiveChanged(interactive: Boolean) {
     if (!holdsEngine) return
-    if (interactive) {
+    if (interactive || !LspConfigStore.isScreenOffReleaseMulticast(applicationContext)) {
       acquireMulticastLock()
     } else {
       releaseMulticastLock()
@@ -344,6 +345,19 @@ class BackgroundSyncService : Service() {
     internal fun setScreenInteractive(interactive: Boolean) {
       screenInteractive = interactive
       activeInstance?.onScreenInteractiveChanged(interactive)
+    }
+
+    internal fun onMulticastPolicyChanged(context: Context) {
+      val appCtx = context.applicationContext
+      android.os.Handler(android.os.Looper.getMainLooper()).post {
+        val svc = activeInstance ?: return@post
+        if (!svc.holdsEngine) return@post
+        if (screenInteractive || !LspConfigStore.isScreenOffReleaseMulticast(appCtx)) {
+          svc.acquireMulticastLock()
+        } else {
+          svc.releaseMulticastLock()
+        }
+      }
     }
 
     fun enabled(context: Context): Boolean = BackgroundSyncPrefs.enabled(context)

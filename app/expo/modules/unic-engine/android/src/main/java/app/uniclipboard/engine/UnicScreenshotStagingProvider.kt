@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
 import androidx.core.content.FileProvider
+import app.uniclipboard.engine.lsposed.LspConfigStore
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -45,6 +46,31 @@ class UnicScreenshotStagingProvider : ContentProvider() {
         putBoolean(RESULT_STARTED, started)
         putString(RESULT_REASON, reason)
       }
+    }
+    if (method == LspConfigStore.METHOD_GET_CONFIG) {
+      val ctx = context ?: return null
+      if (callingUid == Process.SYSTEM_UID) {
+        val hookCount = extras?.getInt(LspConfigStore.KEY_HOOK_COUNT, 0) ?: 0
+        LspConfigStore.recordSystemServerHeartbeat(hookCount)
+      }
+      return LspConfigStore.readLocal(ctx).toBundle()
+    }
+    if (method == LspConfigStore.METHOD_SET_CONFIG) {
+      val ctx = context ?: return null
+      if (extras == null) return LspConfigStore.readLocal(ctx).toBundle()
+      val updated = LspConfigStore.writeLocal(ctx, extras)
+      BackgroundSyncService.onMulticastPolicyChanged(ctx)
+      runCatching {
+        ctx.contentResolver.notifyChange(LspConfigStore.configUri(ctx.packageName), null)
+      }
+      return updated.toBundle()
+    }
+    if (method == LspConfigStore.METHOD_PING_HOOK) {
+      val ctx = context ?: return null
+      runCatching {
+        ctx.contentResolver.notifyChange(LspConfigStore.configUri(ctx.packageName), null)
+      }
+      return LspConfigStore.readLocal(ctx).toBundle()
     }
     if (method != METHOD_STAGE || extras == null) return null
     val ctx = context ?: return null

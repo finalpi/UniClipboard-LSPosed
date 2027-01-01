@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="unic_lsp_settings_title">LSPosed 增强设置</string>
+  <string name="unic_lsp_shortcut_short">LSP 设置</string>
+  <string name="unic_lsp_shortcut_long">LSPosed 增强设置</string>
+</resources>

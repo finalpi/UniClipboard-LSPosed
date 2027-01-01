@@ -49,7 +49,13 @@ internal class UnicClipboardSystemHook(
   @Volatile private var workerThread: HandlerThread? = null
   @Volatile private var workerHandler: Handler? = null
   @Volatile private var screenshotObserver: ContentObserver? = null
+  @Volatile private var configObserver: ContentObserver? = null
   @Volatile private var pendingScreenshotCheck: Runnable? = null
+
+  @Volatile private var suppressPasteToast: Boolean = true
+  @Volatile private var screenshotAutoCopy: Boolean = true
+  @Volatile private var lockscreenSync: Boolean = true
+  @Volatile private var installedHookCount: Int = 0
 
   private val bootCompleted = AtomicBoolean(false)
   private val bootRecoveryScheduled = AtomicBoolean(false)
@@ -64,6 +70,9 @@ internal class UnicClipboardSystemHook(
       clipboardServiceInstance = savedState[STATE_CLIPBOARD_SERVICE]
       systemContext = savedState[STATE_SYSTEM_CONTEXT] as? Context
       (savedState[STATE_LAST_SCREENSHOT_ID] as? Long)?.let { lastAutoCopiedScreenshotId.set(it) }
+      (savedState[STATE_SUPPRESS_PASTE_TOAST] as? Boolean)?.let { suppressPasteToast = it }
+      (savedState[STATE_SCREENSHOT_AUTO_COPY] as? Boolean)?.let { screenshotAutoCopy = it }
+      (savedState[STATE_LOCKSCREEN_SYNC] as? Boolean)?.let { lockscreenSync = it }
       if (savedState[STATE_BOOT_COMPLETED] == true) {
         bootCompleted.set(true)
       }
@@ -90,6 +99,9 @@ internal class UnicClipboardSystemHook(
     STATE_SYSTEM_CONTEXT to systemContext,
     STATE_BOOT_COMPLETED to bootCompleted.get(),
     STATE_LAST_SCREENSHOT_ID to lastAutoCopiedScreenshotId.get(),
+    STATE_SUPPRESS_PASTE_TOAST to suppressPasteToast,
+    STATE_SCREENSHOT_AUTO_COPY to screenshotAutoCopy,
+    STATE_LOCKSCREEN_SYNC to lockscreenSync,
   )
 
   fun stop() {
@@ -105,6 +117,12 @@ internal class UnicClipboardSystemHook(
       }
     }
     screenshotObserver = null
+    configObserver?.let { obs ->
+      if (ctx != null) {
+        runCatching { ctx.contentResolver.unregisterContentObserver(obs) }
+      }
+    }
+    configObserver = null
 
     hookHandles.forEach { handle -> runCatching { handle.unhook() } }
     hookHandles.clear()
@@ -189,7 +207,10 @@ internal class UnicClipboardSystemHook(
               }
 
               if (pkg in TARGET_PACKAGES && isUidOwnerOfPkg(uid, pkg)) {
-                return@registerHook true
+                if (!isRealDeviceLocked(userId) || lockscreenSync) {
+                  return@registerHook true
+                }
+                return@registerHook chain.proceed()
               }
 
               // Prevent lockscreen clip-change broadcasts from leaking to non-Unic apps
@@ -202,13 +223,13 @@ internal class UnicClipboardSystemHook(
           }
         }
 
-      // 2. Hook isDeviceLocked(...) — bypassed strictly inside Unic's call stacks
+      // 2. Hook isDeviceLocked(...) — bypassed strictly inside Unic's call stacks when enabled
       serviceClazz.declaredMethods
         .filter { it.name == "isDeviceLocked" }
         .forEach { method ->
           registerHook(method) { chain ->
             captureServiceAndContext(chain.thisObject)
-            if ((lockscreenBypassDepth.get() ?: 0) > 0) {
+            if (lockscreenSync && (lockscreenBypassDepth.get() ?: 0) > 0) {
               return@registerHook false
             }
             chain.proceed()
@@ -222,20 +243,25 @@ internal class UnicClipboardSystemHook(
         .forEach { method ->
           registerHook(method) { chain ->
             captureServiceAndContext(chain.thisObject)
-            lockscreenBypassDepth.set((lockscreenBypassDepth.get() ?: 0) + 1)
-            inClipChangedBroadcastDepth.set((inClipChangedBroadcastDepth.get() ?: 0) + 1)
+            val bypassLock = lockscreenSync
+            if (bypassLock) {
+              lockscreenBypassDepth.set((lockscreenBypassDepth.get() ?: 0) + 1)
+              inClipChangedBroadcastDepth.set((inClipChangedBroadcastDepth.get() ?: 0) + 1)
+            }
             try {
               chain.proceed()
             } finally {
-              inClipChangedBroadcastDepth.set(((inClipChangedBroadcastDepth.get() ?: 1) - 1).coerceAtLeast(0))
-              lockscreenBypassDepth.set(((lockscreenBypassDepth.get() ?: 1) - 1).coerceAtLeast(0))
+              if (bypassLock) {
+                inClipChangedBroadcastDepth.set(((inClipChangedBroadcastDepth.get() ?: 1) - 1).coerceAtLeast(0))
+                lockscreenBypassDepth.set(((lockscreenBypassDepth.get() ?: 1) - 1).coerceAtLeast(0))
+              }
               scheduleSelfHealCheck("clip_changed")
             }
           }
           hooked++
         }
 
-      // 4. Hook showAccessNotificationLocked(...) — hide noisy paste toast for Unic
+      // 4. Hook showAccessNotificationLocked(...) — hide noisy paste toast for Unic when enabled
       serviceClazz.declaredMethods
         .filter { it.name == "showAccessNotificationLocked" }
         .forEach { method ->
@@ -244,7 +270,7 @@ internal class UnicClipboardSystemHook(
           if (strIdx >= 0) {
             registerHook(method) { chain ->
               val pkg = (chain.args.getOrNull(strIdx) as? String) ?: return@registerHook chain.proceed()
-              if (pkg in TARGET_PACKAGES) {
+              if (suppressPasteToast && pkg in TARGET_PACKAGES) {
                 return@registerHook defaultEmptyResult(method)
               }
               chain.proceed()
@@ -285,11 +311,16 @@ internal class UnicClipboardSystemHook(
                 if (pkg !in TARGET_PACKAGES || !isUidOwnerOfPkg(callingUid, pkg)) {
                   return@registerHook chain.proceed()
                 }
-                lockscreenBypassDepth.set((lockscreenBypassDepth.get() ?: 0) + 1)
+                val bypassLock = lockscreenSync
+                if (bypassLock) {
+                  lockscreenBypassDepth.set((lockscreenBypassDepth.get() ?: 0) + 1)
+                }
                 try {
                   chain.proceed()
                 } finally {
-                  lockscreenBypassDepth.set(((lockscreenBypassDepth.get() ?: 1) - 1).coerceAtLeast(0))
+                  if (bypassLock) {
+                    lockscreenBypassDepth.set(((lockscreenBypassDepth.get() ?: 1) - 1).coerceAtLeast(0))
+                  }
                 }
               }
               hooked++
@@ -297,6 +328,7 @@ internal class UnicClipboardSystemHook(
           }
       }
 
+      installedHookCount = hooked
       xposed.log(Log.INFO, TAG, "Installed $hooked ClipboardService hooks")
     }.onFailure { err ->
       xposed.log(Log.WARN, TAG, "Failed to install ClipboardService hooks", err)
@@ -318,11 +350,11 @@ internal class UnicClipboardSystemHook(
         if (!bootCompleted.get() && isSystemBootCompleted()) {
           bootCompleted.set(true)
         }
-        if (bootCompleted.get() && screenshotObserver == null) {
+        if (bootCompleted.get() && (screenshotObserver == null || configObserver == null)) {
           startScreenshotObserverIfReady()
         }
       }
-    } else if (screenshotObserver == null && (bootCompleted.get() || isSystemBootCompleted())) {
+    } else if ((screenshotObserver == null || configObserver == null) && (bootCompleted.get() || isSystemBootCompleted())) {
       bootCompleted.set(true)
       startScreenshotObserverIfReady()
     }
@@ -351,14 +383,19 @@ internal class UnicClipboardSystemHook(
     val handler = workerHandler ?: return
     val ctx = ensureSystemContext() ?: return
     handler.post {
+      startConfigObserverLocked(ctx, handler)
+      refreshConfigFromProvider(ctx, "startup")
+
       if (screenshotObserver != null) return@post
       seedLatestScreenshotId(ctx)
       val obs = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
+          if (!screenshotAutoCopy) return
           scheduleScreenshotScan(handler, retryIfPending = true)
         }
 
         override fun onChange(selfChange: Boolean, uri: Uri?) {
+          if (!screenshotAutoCopy) return
           scheduleScreenshotScan(handler, retryIfPending = true)
         }
       }
@@ -372,13 +409,80 @@ internal class UnicClipboardSystemHook(
         xposed.log(Log.INFO, TAG, "Screenshot auto-copy ContentObserver active")
         if (bootRecoveryScheduled.compareAndSet(false, true)) {
           handler.postDelayed(
-            { ensureSyncAliveIfNeeded("boot_fallback") },
+            {
+              startConfigObserverLocked(ctx, handler)
+              refreshConfigFromProvider(ctx, "boot_fallback")
+              ensureSyncAliveIfNeeded("boot_fallback")
+            },
             BOOT_RECOVERY_DELAY_MS,
           )
         }
       }.onFailure { err ->
         xposed.log(Log.WARN, TAG, "Failed to register screenshot ContentObserver", err)
       }
+    }
+  }
+
+  private fun startConfigObserverLocked(ctx: Context, handler: Handler) {
+    if (configObserver != null) return
+    val targetPkg = resolveInstalledTargetPackage(ctx) ?: return
+    val obs = object : ContentObserver(handler) {
+      override fun onChange(selfChange: Boolean) {
+        refreshConfigFromProvider(ctx, "observer")
+      }
+
+      override fun onChange(selfChange: Boolean, uri: Uri?) {
+        refreshConfigFromProvider(ctx, "observer")
+      }
+    }
+    val token = Binder.clearCallingIdentity()
+    try {
+      ctx.contentResolver.registerContentObserver(
+        LspConfigStore.configUri(targetPkg),
+        true,
+        obs,
+      )
+      configObserver = obs
+      xposed.log(Log.INFO, TAG, "LSP config ContentObserver registered for $targetPkg")
+    } catch (t: Throwable) {
+      xposed.log(Log.WARN, TAG, "Failed to register LSP config ContentObserver", t)
+    } finally {
+      Binder.restoreCallingIdentity(token)
+    }
+  }
+
+  private fun refreshConfigFromProvider(ctx: Context, reason: String) {
+    val token = Binder.clearCallingIdentity()
+    try {
+      val targetPkg = resolveInstalledTargetPackage(ctx) ?: return
+      if (isPackageForceStopped(ctx, targetPkg)) return
+      val extras = Bundle(1).apply {
+        putInt(LspConfigStore.KEY_HOOK_COUNT, installedHookCount)
+      }
+      val res = ctx.contentResolver.call(
+        LspConfigStore.providerUri(targetPkg),
+        LspConfigStore.METHOD_GET_CONFIG,
+        reason,
+        extras,
+      ) ?: return
+      val cfg = LspConfigStore.fromBundle(res)
+      val wasScreenshotEnabled = screenshotAutoCopy
+      suppressPasteToast = cfg.suppressPasteToast
+      screenshotAutoCopy = cfg.screenshotAutoCopy
+      lockscreenSync = cfg.lockscreenSync
+      if (!wasScreenshotEnabled && screenshotAutoCopy) {
+        // Re-seed so turning screenshot auto-copy back on never copies stale older screenshots.
+        seedLatestScreenshotId(ctx)
+      }
+      xposed.log(
+        Log.INFO,
+        TAG,
+        "Applied LSP config ($reason): suppressPasteToast=$suppressPasteToast screenshotAutoCopy=$screenshotAutoCopy lockscreenSync=$lockscreenSync",
+      )
+    } catch (t: Throwable) {
+      xposed.log(Log.WARN, TAG, "Failed refreshing LSP config ($reason)", t)
+    } finally {
+      Binder.restoreCallingIdentity(token)
     }
   }
 
@@ -469,6 +573,7 @@ internal class UnicClipboardSystemHook(
   }
 
   private fun scanAndCopyLatestScreenshot(): Boolean {
+    if (!screenshotAutoCopy) return false
     val ctx = ensureSystemContext() ?: return false
     var sawPendingScreenshot = false
     val token = Binder.clearCallingIdentity()
@@ -766,5 +871,8 @@ internal class UnicClipboardSystemHook(
     const val STATE_SYSTEM_CONTEXT = "systemContext"
     const val STATE_BOOT_COMPLETED = "bootCompleted"
     const val STATE_LAST_SCREENSHOT_ID = "lastScreenshotId"
+    const val STATE_SUPPRESS_PASTE_TOAST = "suppressPasteToast"
+    const val STATE_SCREENSHOT_AUTO_COPY = "screenshotAutoCopy"
+    const val STATE_LOCKSCREEN_SYNC = "lockscreenSync"
   }
 }

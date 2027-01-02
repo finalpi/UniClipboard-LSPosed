@@ -1320,7 +1320,7 @@ internal object UnicEngineHost {
     val hasFocus = onMainSync { hasFocusProvider() }
     hasActivityWindowFocus = hasFocus
     refreshHostCapabilities(ctx)
-    if (!hasFocus || shareSessionActive || !foregroundClipboardNeedsSync) return
+    if ((!hasFocus && !DirectClipboardEnhancer.isActive(ctx)) || shareSessionActive || !foregroundClipboardNeedsSync) return
     if (!retryNullRead && (foregroundClipboardReadRetryUsed || foregroundClipboardReadRetryPending)) return
     val (snap, version) = readAndroidClipboard(ctx)
     if (snap is AndroidClipSnapshot.Empty && version == null) {
@@ -1417,6 +1417,11 @@ internal object UnicEngineHost {
       return
     }
     if (kind != "received") return
+    Log.i(
+      TAG,
+      "Native received event: isFg=$isForeground autoApply=${BackgroundSyncPrefs.autoApplyReceived(app)} " +
+        "direct=${DirectClipboardEnhancer.isActive(app)} canBg=${canApplyInBackground(app)}",
+    )
     if (isForeground || shareSessionActive || baselineAfterShare) return
     if (!BackgroundSyncPrefs.autoApplyReceived(app)) return
     if (!canApplyInBackground(app)) return
@@ -1483,18 +1488,20 @@ internal object UnicEngineHost {
       var applied = false
       var deferred = false
       val startedInForeground = isForeground
+      val directMode = DirectClipboardEnhancer.isActive(app)
       val allowWrite: ((String?) -> Boolean)? = if (automatic) { version ->
+        val focusOk = !startedInForeground || directMode ||
+          (!foregroundClipboardNeedsSync && foregroundFocusProvider?.invoke() == true)
         val allowed = canWrite.get() && version != null && version == observedClipboardVersion &&
           !shareSessionActive && receiptID !in shareReceipts &&
           !baselineAfterShare && !(catchup && localClipboardChanged) &&
-          isForeground == startedInForeground && (!startedInForeground ||
-            (!foregroundClipboardNeedsSync && foregroundFocusProvider?.invoke() == true))
+          isForeground == startedInForeground && focusOk
         deferred = !allowed
         allowed
       } else null
-      val syncStaleBaseline: ((String) -> Boolean)? = if (automatic && !startedInForeground) { version ->
+      val syncStaleBaseline: ((String) -> Boolean)? = if (automatic && directMode) { version ->
         val canResync = canWrite.get() &&
-          !isForeground &&
+          isForeground == startedInForeground &&
           !shareSessionActive &&
           receiptID !in shareReceipts &&
           !baselineAfterShare &&
@@ -1505,8 +1512,8 @@ internal object UnicEngineHost {
         if (canResync) {
           Log.i(
             TAG,
-            "Resyncing stale background clipboard baseline before automatic write " +
-              "(was=${observedClipboardVersion?.take(24)}, now=${version.take(24)})",
+            "Resyncing stale clipboard baseline before automatic write " +
+              "(fg=$startedInForeground was=${observedClipboardVersion?.take(24)}, now=${version.take(24)})",
           )
           observedClipboardVersion = version
           true
@@ -1573,6 +1580,11 @@ internal object UnicEngineHost {
 
       if (!applied) {
         if (deferred) {
+          Log.i(
+            TAG,
+            "applyReceivedToClipboard deferred (fg=$isForeground catchup=$catchup localChanged=$localClipboardChanged " +
+              "needsSync=$foregroundClipboardNeedsSync obs=${observedClipboardVersion?.take(24)})",
+          )
           reportApplyFailure(eng, token, "conflict", outcome = "deferred")
           reported = true
           if (isForeground && !shareSessionActive && !baselineAfterShare) {
@@ -1777,7 +1789,7 @@ internal object UnicEngineHost {
   ): Boolean {
     overlayController?.suppressLogcatBriefly()
     val clip = ClipData.newPlainText("Unic", text)
-    if (!isForeground) {
+    if (DirectClipboardEnhancer.isActive(app)) {
       if (DirectClipboardEnhancer.tryDirectWrite(
           app = app,
           clip = clip,
@@ -1795,6 +1807,9 @@ internal object UnicEngineHost {
       ) {
         return true
       }
+      if (isForeground && DirectClipboardEnhancer.isActive(app)) return false
+    }
+    if (!isForeground) {
       val method = BackgroundSyncPrefs.clipboardAccessMethod(app)
       if (method == ClipboardAccessMethod.SHIZUKU && shizukuController?.hasPermission() == true) {
         if (shizukuController?.writeTextSync(text, allowWrite, ::rememberClipboardWrite) == true) return true
@@ -1815,7 +1830,7 @@ internal object UnicEngineHost {
     overlayController?.suppressLogcatBriefly()
     val contentUri = FileProvider.getUriForFile(app, "${app.packageName}.unic.fileprovider", destFile)
     val clip = ClipData.newUri(app.contentResolver, "Unic", contentUri)
-    if (!isForeground) {
+    if (DirectClipboardEnhancer.isActive(app)) {
       if (DirectClipboardEnhancer.tryDirectWrite(
           app = app,
           clip = clip,
@@ -1833,6 +1848,9 @@ internal object UnicEngineHost {
       ) {
         return true
       }
+      if (isForeground && DirectClipboardEnhancer.isActive(app)) return false
+    }
+    if (!isForeground) {
       if (overlayController?.hasOverlayPermission() == true) {
         return overlayController?.writeImageUriSync(contentUri, allowWrite, ::rememberClipboardWrite) == true
       }

@@ -19,15 +19,17 @@ Unic syncs only between devices that have **mutually approved** each other. Each
 <Step>
 ### Open "Add Device" on Both Devices
 
-Connect both devices to the same Wi-Fi or LAN. On your computer, open **Devices → Add device**. If the toolbar shows only icons, click `+`. On your phone, open **Devices → Add Device**. Allow [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) and keep both windows open.
+Connect both devices to the same Wi-Fi or LAN. On your computer, open **Devices → Add device**. If the toolbar shows only icons, click `+`. On iOS, open **Devices → Add Device**. On Android 14 or later, **Nearby** opens automatically during [first-time setup](./mobile#first-time-setup). Later, open **Devices → Add device → Nearby**. Allow [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) if prompted and keep both windows open.
 
 Unic searches available local networks at the same time. If your computer uses both Wi-Fi and Ethernet, you do not need to select an adapter. A device visible on both networks appears once.
 
 On desktop, look under **Nearby Devices** in the **Add device** window. The dimmed device list behind it stays visible but is inactive.
 
+In a terminal, run `unic pair` and choose [Find nearby devices](../cli/getting-started#find-nearby-devices). If you select a device from the terminal, enter the list number in brackets beside its 4-digit label and press Enter.
+
 The pixel cat looking for a can of food means Unic is still searching. Compare the pixel-cat fingerprints later, when both devices ask you to confirm the connection.
 
-If nearby discovery is unavailable on iPhone or iPad, check Local Network access and tap **Try again**. If Android shows **Unavailable**, tap the circular arrow beside it to retry.
+If nearby discovery is unavailable on iPhone or iPad, check Local Network access and tap **Try again**. If you cannot find the device during Android setup, tap **Use cross-network sync** at the bottom. If you opened **Nearby** from **Devices** and see **Unavailable**, tap the circular arrow beside it to retry.
 </Step>
 
 <Step>
@@ -53,7 +55,8 @@ Find the **4-digit temporary label** shown on the other device. Tap the digits o
 Compare the pixel cats and all 8 fingerprint groups before choosing which connections to allow.
 
 - **iPhone and iPad**. Tap **Review** or choose the device under **Devices → Devices awaiting approval**. If **Access** appears, choose **Local and cross-network** or **Local network**. After checking the fingerprint, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Check again if you change access.
-- **Desktop and Android**. Keep **Automatic sync** or choose **LAN Direct only** under **Advanced Settings** (**Advanced** on Android). Choose **Confirm & Connect**. If both devices allow cross-network sync, they can reconnect after leaving the LAN.
+- **Desktop**. Keep **Automatic sync** or choose **LAN Direct only** under **Advanced Settings**, then click **Confirm & Connect**.
+- **Android**. Tap **Allow on LAN only**. If **Allow LAN and cross-network** is available, choose it to sync outside your local network too.
 </Step>
 </Steps>
 
@@ -70,7 +73,7 @@ If the other device is missing from the list or on a different network, look for
 <Step>
 ### Generate a Code on Device A
 
-Choose **Show Pairing Code** on desktop or **Show This Device’s Code** on mobile. The 6-digit code works once and expires within 5 minutes.
+Choose **Show Pairing Code** on desktop, **Show This Device’s Code** on iOS, or **Show my code** on Android. The 6-digit code works once and expires within 5 minutes.
 
 On desktop, the QR code appears next to the 6-digit code. Click **Copy** to copy the digits.
 
@@ -79,14 +82,14 @@ On desktop, if the code expires while this window is open, Unic clears the digit
 <Step>
 ### Enter the Code or Scan QR on Device B
 
-On desktop, choose **Devices → Add device → Enter Pairing Code**. On mobile, open **Devices → Add Device** and tap **Enter 6-digit code** or **Scan pairing QR code**.
+On desktop, choose **Devices → Add device → Enter Pairing Code**. On iOS, open **Devices → Add Device** and tap **Enter 6-digit code** or **Scan pairing QR code**. On Android, open **Devices → Add device**, choose **Enter a pairing code** or **Scan a QR code**, and tap **Request pairing**.
 </Step>
 <Step>
 ### Verify the Pixel Cat & Fingerprint on Both Sides
 
-On desktop, open **Devices**, click the shield (**Pending requests**) at the top right of the map, and select the other device. On iOS, close the code screen if it’s still open and select the device under **Devices → Devices awaiting approval**. On Android, open the approval sheet.
+On desktop, open **Devices**, click the shield (**Pending requests**) at the top right of the map, and select the other device. On iOS, close the code screen if it’s still open and select the device under **Devices → Devices awaiting approval**. During Android setup, tap **Use cross-network sync** and open the pending request. This screen only lists requests awaiting approval. Open **Devices** to see paired devices or approve requests after setup.
 
-Compare the pixel-cat fingerprints and the full character sequences. If they match, turn on **I verified the fingerprint** and tap **Approve and allow sync** on iOS. Choose **Confirm & Connect** on desktop and Android.
+Compare the pixel-cat fingerprints and the full character sequences. If they match, turn on **I verified the fingerprint** and tap **Approve and allow sync** on iOS. Click **Confirm & Connect** on desktop or tap **Approve connection** on Android.
 </Step>
 </Steps>
 
@@ -174,6 +177,24 @@ If only one device has removed LAN access, Unic automatically sends a **Restore 
 
 If you declined or canceled a restore request, open the other device’s details on the device where you declined and choose **Allow restore requests again**. Repeat on both devices if both declined. You still need to approve the new request on each device.
 
+## Read device connection status
+
+Open **Devices** on desktop, iOS, Android or HarmonyOS. Check the dot at the bottom right of the other device’s avatar and the text below its name. Your own device has no connection dot.
+
+| Status in the device list | What it means and what to do |
+|---|---|
+| Green · **Online** | At least one approved, enabled path is connected. Select the device to see its paths. |
+| Blue · **Connecting** | No path has connected yet. Keep Unic open on both devices while it tries to connect. |
+| Orange · Request awaiting review | Open the request and compare the [pixel cat and full fingerprint](#using-the-pixel-cat--fingerprint-check) on both devices. Approve only if they match. |
+| Gray · **Offline** | All enabled paths are disconnected. Check both network connections and open Unic on the other device. |
+| Gray · **Paused** | All approved paths are turned off. Check the main sync switch, the device’s path switches and your [custom transport policy](./sync#advanced-custom-transport-policy-developer-options). |
+| Gray · **No paths** (**No connection** on mobile) | No sync path has been approved. Check both devices for pending requests. |
+| Gray · **Unknown** | Unic can’t confirm the connection yet. Click **Refresh Status** on desktop or refresh the device list on mobile. |
+
+The overview counts each paired remote device once. It excludes this device, external channels and pending requests. For example, if your phone switches to cellular data, your computer still appears **Online** as long as cross-network sync stays connected. In desktop device details, **Online · 1/2** means one of two approved paths is connected.
+
+[Hybrid Relay](./hybrid-relay) may be available even when a device is offline. To confirm delivery, open the [item details](./sync#what-happens-on-a-copy) on the sending device.
+
 ## Manage Devices & Pause Sync
 
 You can inspect connection health, pause syncing with one device, or set separate send/receive rules for text, images, and files from Desktop, Mobile, or CLI.
@@ -198,18 +219,17 @@ To turn off every available content type in one direction, drag that arrow to an
 
 **Manage paths and devices**
 
-- **Control each network separately.** The **WAN** and **LAN** badges show the status of each path. Click the card and use the switch beside a path to pause or resume it. Unic keeps your direction settings. With multiple paths, you can also choose **Pause all paths** or **Resume all paths**.
+- **Control each network separately.** A checkmark beside **WAN** or **LAN** means that path is enabled. Click the card to see whether it’s connected. Use the switch beside a path to pause or resume it. Unic keeps your direction settings. With multiple paths, you can also choose **Pause all paths** or **Resume all paths**.
 - **Choose what to sync.** Select **Both**, **Send only**, **Receive only** or **Do not sync** under a path. Click **By type** (shown as **Custom** when the directions differ) to set separate rules for text, images and files.
 - **Check a connection or identity.** Choose **Check Connection** or **Verify fingerprint** in the device panel. Use **Refresh Status** at the top to check all devices. Select **Sync channel status** at the bottom right of the map to see which channels are running.
+- **Reconnect one device.** First add and approve at least one sync path. Then click the circular arrow at the top right of the device card. If the map is zoomed out, open the device panel and click **Reconnect**. Unic immediately tries to reconnect. The device may stay offline, and active transfers may stop. Pairing and sync settings stay the same.
 - **Change the illustration.** Click **Device appearance** at the top of the panel, choose a template and color, then click **Apply**. Only this computer shows the change. The pixel cat in the sidebar and the device fingerprint stay the same.
 
-- On your phone, open **Devices** and tap a paired device. Each sync path has its own **Automatic sync** switch.
-  - A device shows **Online** on iOS or **Connected** on Android if any approved path is connected with automatic sync on. For example, when you switch from Wi-Fi to 5G, your computer stays online in the list if cross-network sync remains connected after LAN Direct disconnects.
-  - On Android, the summary counts each device once. It lists connecting devices, paused devices and devices without a sync path separately. If a device needs your approval, the approval prompt takes priority over the counts.
+On your phone, open **Devices**. If a request needs review, the prompt appears at the top. Tap a paired device to pause or resume sync for each path separately. On iOS and Android, you can also see each path’s connection status.
 
 Good to know about names and file limits:
 
-- **Device names.** Click the pencil at the top of the panel to rename a device. A nickname for another device appears only on this computer. Clear it to show the name the other device reports. To change the name other devices see for this computer, select the center card and click the pencil.
+- **Device names.** Click the pencil at the top of the panel to rename a device. A nickname for another device appears only on this computer. Clear it to show the name the other device reports. Changing or clearing a nickname triggers a reconnect attempt and can interrupt active transfers. To change the name other devices see for this computer, select the center card and click the pencil.
 - **File size limits**: The cross-network file limit under **Settings → Sync** applies to automatic sends and cross-network receives. [LAN Direct](./sync) ignores the receiver's cross-network cap, though the receiver must still allow files. For external channels, see `auto_file_max_bytes` in the [Configuration Reference](../reference/configuration#plugins).
 
 ### In the CLI
@@ -243,6 +263,8 @@ unic device remove <device-id>
 ```
 
 Removing a device immediately revokes all of its paths and drops active connections. If it connects again later, it appears as **Pending** and must be verified and approved from scratch.
+
+On Android and iOS, you can still [find items you received from that device](./mobile#find-received-items) if they remain in your local history.
 
 ## Device Suggestions
 

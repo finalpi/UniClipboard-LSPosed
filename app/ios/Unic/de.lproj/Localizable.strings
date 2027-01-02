@@ -90,6 +90,9 @@
 "Off" = "Aus";
 "Offline" = "Offline";
 "Online" = "Online";
+"Connecting" = "Verbinden…";
+"No connection" = "Keine Verbindung";
+"Unknown" = "Unbekannt";
 "Open Settings" = "Einstellungen öffnen";
 "Open Shortcuts" = "Kurzbefehle öffnen";
 "Pairing code" = "Kopplungscode";
@@ -101,7 +104,7 @@
 "Place the QR code inside the frame" = "QR-Code im Rahmen platzieren";
 "Port" = "Port";
 "Port unavailable" = "Port nicht verfügbar";
-"Preview truncated" = "Gekürzte Vorschau";
+"Preview truncated" = "Nur ein Teil des Textes wird angezeigt. Die Zahlen gelten für die Vorschau.";
 "Privacy policy" = "Datenschutz";
 "Read clipboard" = "Zwischenablage lesen";
 "Receipt unconfirmed" = "Empfang unbestätigt";
@@ -155,3 +158,4 @@
 "Use + to add text, a photo or a file." = "Tippe auf +, um Text, ein Foto oder eine Datei hinzuzufügen.";
 "Waiting for approval" = "Warten auf Bestätigung";
 "Waiting for receipt" = "Warten auf Empfang";
+"Select one item to copy or send." = "Zum Kopieren oder Senden nur einen Eintrag auswählen.";

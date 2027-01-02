@@ -35,9 +35,6 @@ def digest(file):
 def source_digest():
     files = subprocess.check_output(
         ["git", "ls-files", "-zc", "--others", "--exclude-standard", "--", "bindings", "app/harmonyos",
-         "app/expo/src/engine/demo*.ts", "app/expo/src/engine/demo*.json", "app/expo/assets/icon.png",
-         "app/expo/src/utils/wordSelection.ts", "app/expo/src/utils/pullToDismiss.ts", "app/expo/src/utils/domainColor.ts", "app/expo/src/navigation/floatingBarScroll.ts",
-         "app/expo/src/screens/pairing/catPixels.ts", "app/expo/src/screens/pairing/fingerprintCat.ts",
          "e2e/mobile/harmony*.py", "engine", "internal", "go.mod", "go.sum"],
         cwd=ROOT).decode().split("\0")
     value = hashlib.sha256()
@@ -92,8 +89,15 @@ class Phone:
         if not re.search(r"screenLocked\s+false", lock):
             raise RuntimeError("an unlocked disposable emulator is required")
         self.shell("power-shell wakeup")
-        if "install bundle successfully" not in self.hdc("install", app):
-            raise RuntimeError("HAP installation failed")
+        try:
+            if "install bundle successfully" not in self.hdc("install", app):
+                raise RuntimeError("HAP installation failed")
+        except (RuntimeError, OSError):
+            # The exclusive emulator was clean before dispatch. A lost reply
+            # can still mean the device installed the bundle.
+            if bundle in self.shell("bm dump -a"):
+                self.remove_bundle(bundle, {})
+            raise
 
     def remove_bundle(self, bundle, receipt):
         receipt["stopped"] = False

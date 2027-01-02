@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 )
@@ -35,9 +36,34 @@ func (r *receipt) finish(dir string, runErr error) error {
 }
 
 func (r *receipt) summarize(dir, side string) (*report.Report, error) {
+	rep, err := r.aggregate(dir, side)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, side+".json")
+	r.Artifacts[side] = path
+	return rep, report.WriteJSON(path, rep)
+}
+
+func (r *receipt) aggregate(dir, side string) (*report.Report, error) {
 	id := r.Sources[side]
 	rep := &report.Report{SchemaVersion: report.SchemaVersion, RunID: filepath.Base(dir) + "-" + side, Harness: id.Harness, InputHash: id.Hash, GeneratedAtUTC: time.Now().UTC().Format(time.RFC3339), Preset: r.Profile, Environment: report.EnvironmentInfo{OS: r.OS, HostArch: r.Arch, GoVersion: r.Go, GitCommit: id.Commit}}
 	for _, w := range r.Work {
+		if mobilebench.IsMobile(w.ID) {
+			build := r.Mobile.Builds[side]
+			rep.MobileBuild = &build
+			if w.ID != mobilebench.ID {
+				expected := mobilebench.Expected(w.Dataset)
+				rep.Fixture = report.FixtureInfo{Preset: w.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}
+			}
+			rep.Environment.OSVersion = r.Mobile.Host + "/" + r.Mobile.Runtime + "/" + r.Mobile.Model
+			if mobilebench.Sync(w.ID) {
+				rep.Environment.OSVersion += "/" + r.Mobile.Route
+			}
+			if r.Mobile.Display != "" {
+				rep.Environment.OSVersion += "/" + r.Mobile.Display
+			}
+		}
 		rounds := make([][]sample.Metric, w.Repetitions)
 		for i := range rounds {
 			data, err := os.ReadFile(filepath.Join(dir, side, w.ID, strconv.Itoa(i+1), "samples.json"))
@@ -57,9 +83,7 @@ func (r *receipt) summarize(dir, side string) (*report.Report, error) {
 	if _, err := report.GateFindings(rep); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, side+".json")
-	r.Artifacts[side] = path
-	return rep, report.WriteJSON(path, rep)
+	return rep, nil
 }
 
 func (r *receipt) publish(dir string) error {
@@ -116,6 +140,14 @@ func (r *receipt) publish(dir string) error {
 }
 
 func checksums(dir string) error {
+	data, err := checksumData(dir)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "SHA256SUMS"), data, 0o600)
+}
+
+func checksumData(dir string) ([]byte, error) {
 	var sums strings.Builder
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -123,6 +155,9 @@ func checksums(dir string) error {
 		}
 		if !d.Type().IsRegular() {
 			return errors.New("unexpected artifact type")
+		}
+		if path == filepath.Join(dir, "SHA256SUMS") {
+			return nil
 		}
 		f, err := os.Open(path)
 		if err != nil {
@@ -141,7 +176,7 @@ func checksums(dir string) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sums.String()), 0o600)
+	return []byte(sums.String()), nil
 }

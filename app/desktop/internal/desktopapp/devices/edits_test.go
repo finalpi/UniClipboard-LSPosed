@@ -1,12 +1,57 @@
 package devices
 
 import (
+	"context"
 	"testing"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
+
+func TestConnectionRecoveryPreservesGrants(t *testing.T) {
+	var session Session
+	accept := func() {
+		peer := api.PeerStatus{ID: "remote", Connected: true, Bindings: []engineapi.DeviceBinding{{
+			ID: "path", State: engineapi.BindingAuthorized, SyncEnabled: true, Connection: "connected",
+		}}}
+		session.Accept(api.Status{ID: "local", Peers: []api.PeerStatus{
+			peer, peer, {ID: "local"}, {ID: "channel", Kind: "external"},
+		}}, false)
+		if len(session.Peers()) != 1 || len(session.Channels()) != 1 || port.PeerConnection(session.Peers()[0], nil).Connected != 1 {
+			t.Fatal("expected one connected remote peer")
+		}
+	}
+	accept()
+	for _, invalidate := range []func(){session.ClearConnections, session.Recover} {
+		invalidate()
+		peer := session.Peers()[0]
+		if peer.Connected || port.PeerConnection(peer, nil).Label() != "状态未知" || peer.Bindings[0].ID != "path" {
+			t.Fatal("connection invalidation retained stale status or lost authorization")
+		}
+		accept()
+	}
+}
+
+func TestPeerEditPublishesConnectionUnlessSuperseded(t *testing.T) {
+	for _, newer := range []bool{false, true} {
+		s := Session{peers: []desktopmodel.Peer{{ID: "peer", Revision: 1, Connected: true}}}
+		w := s.editPeer("peer", 1, func(context.Context) (api.PeerStatus, error) {
+			return api.PeerStatus{ID: "peer", Revision: 2, Connected: false}, nil
+		})
+		finish := s.Begin(w)(t.Context())
+		if newer {
+			s.peers[0].Revision = 3
+		}
+		if err := finish(); err != nil {
+			t.Fatal(err)
+		}
+		if p := s.peers[0]; p.Connected != newer || (!newer && p.Revision != 2) || (newer && p.Revision != 3) {
+			t.Fatal("stale connection state after device edit")
+		}
+	}
+}
 
 func TestPolicyBatchValidatesAllPathsBeforePreview(t *testing.T) {
 	before := engineapi.BindingSyncPolicy{}.Normalized()

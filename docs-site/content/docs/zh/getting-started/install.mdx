@@ -1,6 +1,6 @@
 ---
 title: 安装
-description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命令行工具，支持 Windows、macOS、Linux、iOS 与 Android。
+description: 在 Windows、macOS、Linux、iOS 和 Android 上安装 Unic，或在 FreeBSD 上使用命令行工具。
 ---
 
 ## 下载桌面端
@@ -33,6 +33,8 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
   </Tab>
   <Tab value="Linux">
     按发行版选择对应的安装包（支持 x64 和 ARM64）。安装后从应用程序菜单启动 Unic，启动器会自动拉起配套的后台辅助程序。
+
+    如果包管理器在 Unic 运行时更新了它，请从应用程序菜单重新打开 Unic。确认旧版后台辅助程序属于当前配置后，Unic 会自动重启该程序。如果旧版 Linux 内核不支持 `SO_PEERPIDFD`，你可能需要先从系统托盘退出 Unic。若无法使用托盘，请注销后重新登录。如果你单独运行了 `unicd`，请手动重启该服务以使用新版本。
 
     - **Debian / Ubuntu**（Ubuntu 24.04 LTS+ 或提供 GTK 4.14+ 的 Debian）：
 
@@ -79,7 +81,7 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     首次使用建议查看[移动端使用指南](../core-features/mobile#ios-使用要点)，完成「允许粘贴」与 Unic 键盘配置。
   </Tab>
   <Tab value="Android">
-    需要 Android 11（API 30）或更新版本。
+    需要 Android 10（API 29）或更新版本。
 
     请从[官网下载页](https://uniclipboard.app/download)或 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载适合你设备的**稳定版 APK**。
 
@@ -87,11 +89,15 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     - 32 位 ARM 设备选择 `armeabi-v7a`。
     - 64 位 x86 设备选择 `x86_64`。
 
-    如果你已加入 **Google Play 测试**，请在 64 位 ARM 或 64 位 x86 设备上用参加测试的账号登录 Google Play，安装和更新 Unic。Google Play 版不支持在应用内下载 APK 自更新。
+    如果你使用 64 位 ARM 或 64 位 x86 设备，可以[申请参加 Unic 的 Google Play 内测](https://docs.google.com/forms/d/e/1FAIpQLSfGJFrCWhScYAKbWqHHNG3_D6HvCf3Nf96vrYI5odf_7mdjKg/viewform)。请填写你在 Google Play 使用的账号邮箱。提交申请后不会自动加入内测。
+
+    加入内测后，请用参加测试的账号登录 Google Play，安装和更新 Unic。Google Play 版不支持在应用内下载 APK 自更新。
 
     Unic 会将 `stable` 和 `alpha` 版本先提交到内部测试，再将同一版本提交到封闭式 Alpha 测试。在 Google Play 公开上架需要单独发布。
 
-    安装后，请参阅移动端使用指南，了解如何[按安装来源更新 Unic](../core-features/mobile#应用内更新与-f-droid)和[设置后台同步与剪贴板读取方式](../core-features/mobile#android-使用要点)。
+    收到封闭式 Alpha 测试更新后，在 Google Play 打开 Unic 的应用页面，即可在**新版变化**中查看本次更新的主要内容。
+
+    安装后，请按[首次设置指南](../core-features/mobile#首次设置)选择是否分享数据并配对设备。你也可以了解如何[按安装来源更新 Unic](../core-features/mobile#应用内更新与-f-droid)和[设置后台同步与剪贴板读取方式](../core-features/mobile#android-使用要点)。
   </Tab>
 </Tabs>
 
@@ -103,6 +109,7 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 如果你只需要在终端、服务器或 SSH 环境下使用，可以单独安装 `unic` 与后台服务 `unicd`（发行包内同时提供 `uniclip` 作为别名）：
 
+- **FreeBSD x64 和 ARM64** 仅支持命令行工具。请参阅[安装 CLI](../cli/installation)，检查哪个 npm 通道提供适合你系统的包，或从源码构建。
 - **npm**（自动匹配当前系统的原生程序）：
 
   ```sh

@@ -191,6 +191,9 @@ struct KeyboardStrings {
   var online: String { isChinese ? "在线" : "Online" }
   var connecting: String { isChinese ? "连接中" : "Connecting" }
   var offline: String { isChinese ? "离线" : "Offline" }
+  var unknown: String { isChinese ? "状态未知" : "Unknown" }
+  var paused: String { isChinese ? "已暂停" : "Paused" }
+  var noPath: String { isChinese ? "无路径" : "No connection path" }
   var sendTo: String { isChinese ? "发送到" : "Send to" }
   var more: String { isChinese ? "更多操作" : "More actions" }
   var words: String { isChinese ? "分词" : "Words" }
@@ -227,6 +230,15 @@ struct KeyboardStrings {
   var pinnedTag: String { isChinese ? "已置顶" : "Pinned" }
   var copyImage: String { isChinese ? "复制图片" : "Copy Image" }
 
+  var confirmInsertion: String { isChinese ? "继续插入" : "Continue Inserting" }
+  var longTextWarning: String {
+    isChinese ? "插入长文本可能让当前 App 暂时无响应。继续插入吗？"
+      : "Inserting this much text may freeze the current app temporarily. Continue?"
+  }
+  var copyInApp: String {
+    isChinese ? "键盘无法插入全文。请在 Unic 主 App 中复制这条记录。"
+      : "The keyboard can’t insert the full text. Copy this item in the Unic app."
+  }
   var toastInserted: String { isChinese ? "已插入" : "Inserted" }
   var toastImageCopied: String { isChinese ? "图片已复制 · 点按输入框粘贴" : "Image copied · Tap field to paste" }
   var toastImageUnavailable: String { isChinese ? "图片未缓存，请在主 App 打开查看" : "Image unavailable" }
@@ -234,7 +246,6 @@ struct KeyboardStrings {
   var toastNothingToUndo: String { isChinese ? "暂无可撤销内容" : "Nothing to undo" }
   var toastPinned: String { isChinese ? "已加入置顶" : "Pinned" }
   var toastUnpinned: String { isChinese ? "已取消置顶" : "Unpinned" }
-  var toastSynced: String { isChinese ? "已刷新最新剪贴板" : "Clipboard refreshed" }
   var toastCapturedAndSynced: String { isChinese ? "已同步当前剪贴板到其他设备" : "Synced clipboard to devices" }
   var toastCapturedWaitingPeer: String { isChinese ? "已读取剪贴板 · 正在连接设备…" : "Clip saved · Connecting devices…" }
   var toastImageTooLarge: String { isChinese ? "图片过大，已跳过键盘自动同步" : "Image too large for keyboard sync" }

@@ -7,13 +7,32 @@ Use Drop to send something to just one [paired device](./devices) without copyin
 
 ## Drag onto a device
 
-1. On your computer, select text, an image, files, or a folder. Hold down the left mouse button and start dragging.
-2. Keep the mouse button down, then hold `Alt` for half a second. On macOS, use `Option`.
-3. Once the radar appears, you can release the key. Drag onto the target device’s avatar, check its name, then release the mouse button. To cancel, release over an empty part of the radar.
+Open **Settings → Drop** to see how to drag a file onto a phone’s avatar and release it. In the preview at the top of the page, the pointer returns to the start after each drop and the animation repeats. The preview doesn’t send any files. If you enable Reduce Motion on your computer, the preview shows a still image.
+
+![Drop preview showing a file dragged onto the phone avatar (Chinese interface)](/images/docs/core-features/drop-preview.png)
+
+<details>
+  <summary>Show the animated drag-and-drop demo</summary>
+
+![Drop preview showing a file dragged onto the phone avatar (Chinese interface)](/images/docs/core-features/drop-demo.gif)
+
+</details>
+
+1. On your computer, select text, an image, files, or a folder. Start dragging it with your mouse or trackpad.
+2. Keep dragging and move the pointer quickly back and forth. You can also hold `Alt` for half a second after you start dragging. On macOS, use `Option`.
+3. When the radar appears, release the key if you used one. Drag onto the target device’s avatar, check its name, then release to send.
+
+![Drop radar on macOS with Phone at the top and the settings gear at the upper right (Chinese interface)](/images/docs/core-features/drop-radar.png)
+
+To cancel, release over an empty part of the radar. You can also press `Esc` while dragging if Unic can detect key presses across apps. The radar’s close button is at the top left on macOS and the top right on Windows and Linux.
 
 Each page shows up to eight devices. To turn the page, keep dragging and hover over the left or right arrow for half a second. Only releasing over an avatar sends anything.
 
+On macOS 26 or later, the Drop radar automatically uses the same Liquid Glass background as [Quick Panel](./quick-panel). The background is more transparent in the light theme than in the dark theme. If you turn on Reduce Transparency or Increase Contrast in System Settings, the radar uses a solid background.
+
 ## Check whether the device received it
+
+Before you drop an item, the label under each avatar shows the connection when the radar opened. After you release the item, the target may show **Choosing route**, then the route used for this send. For example, **LAN direct** can change to **Switched to Relay**. Check the [Local Audit Log](./audit-log) for a recorded reason.
 
 The ring around the avatar shows progress. At 100%, wait for confirmation. When a green check replaces the avatar, read the status at the bottom of the radar.
 
@@ -22,11 +41,15 @@ The ring around the avatar shows progress. At 100%, wait for confirmation. When 
 
 If you see **Delivery unconfirmed**, check the other device before trying again to avoid sending a duplicate. Closing the radar won’t recall a transfer you already submitted.
 
-## Change the key or open Drop directly
+## Choose how to open Drop
 
 Drop is on by default on Windows, macOS, and Linux with X11. Go to **Settings → Drop** or click the gear in the top right of the radar.
 
-- Choose **Open Drop** to open the radar first, then drag an item from another app.
+![Drop settings with medium shake sensitivity and a 500 ms hold on Option (Chinese interface)](/images/docs/core-features/drop-settings.png)
+
+- **Shake the pointer** and **Hold a key** are both on by default. Turn either one off independently. If shaking doesn’t work in an app, try holding the key.
+- **Shake strength** defaults to **Medium**. Choose **Light** for shorter movements on a trackpad or **Strong** if Drop opens by accident.
+- Choose **Open Drop** to open the radar first, then drag an item from another app. This works even if you turn off both gestures and leave **Enable Drop** on.
 - Set **Activation key** to `Alt` (`Option` on macOS), `Shift`, or `Ctrl`. **Hold duration** defaults to 500 ms. You can also choose 750, 1000, or 1500 ms.
 - Turning off **Enable Drop** leaves your [Quick Panel](./quick-panel) shortcuts unchanged. Holding a key without dragging still runs its regular shortcut.
 

@@ -61,6 +61,9 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `download_proxy` | `"auto"` | [Network proxy](#network-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
 | `drop.enabled` | `true` | Toggle [Drop](../core-features/drop) in **Settings → Drop** on Windows, macOS or Linux with X11 |
+| `drop.disable_shake` | `false` | Set to `true` to turn off **Shake the pointer** and hide **Shake strength** |
+| `drop.shake_strength` | `"medium"` | Required pointer movement for each stroke. Choose `"light"`, `"medium"` or `"strong"` |
+| `drop.disable_hold` | `false` | Set to `true` to turn off **Hold a key** and hide its key and duration |
 | `drop.key` | `"alt"` | Key to hold after starting a drag. Choose `"alt"` (Option on macOS), `"shift"` or `"ctrl"` |
 | `drop.hold_ms` | `500` | Hold duration in milliseconds. Choose `500`, `750`, `1000` or `1500` |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | [Quick Panel](../core-features/quick-panel) shortcut. Also accepts ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, `"Win+V"` (Windows only), or `""` (off) |
@@ -85,6 +88,14 @@ These settings control how the desktop app looks and works. The CLI also uses th
 If you edit `config.toml` directly, the panel can still paste until the service reloads the file. Before choosing an item, run `unic config` and check that `quick_panel_copy_only = true` appears under `[desktop]`. To apply the change directly, use Settings or run `unic config set desktop.quick_panel_copy_only true` and wait for it to succeed.
 
 `tag_colors` and `tag_sidebar` are managed automatically by Desktop (keyed by tag hashes without storing plain tag names) and rarely need manual edits.
+
+To change the [Floating Stack paste shortcut](../core-features/quick-panel#custom-shortcuts), open **Settings → Shortcuts → Floating Stack (active session only)**. In a terminal, you can use the full action name, including the dot. For example, on Linux with X11 or Hyprland with Lua shortcuts, this sets **Paste current item** to `Ctrl+Alt+Shift+V`.
+
+```bash
+unic config set desktop.shortcuts.stack.paste '["ctrl+alt+shift+v"]'
+```
+
+In `config.toml`, keep the quotes around the action name under `[desktop.shortcuts]`, as in `"stack.paste" = ["ctrl+alt+shift+v"]`.
 
 To open Quick Panel by holding a key, choose **Add hold** in [Settings → Quick Panel → Opening methods](../core-features/quick-panel#opening-the-panel). For other global actions, use **Settings → Shortcuts → Global shortcuts**.
 
@@ -171,7 +182,7 @@ From a terminal, run `unic config set audit.enabled true` to enable both feature
 
 Individual signal switches hot-reload on save. See [Diagnostics and Logs](./diagnostics).
 
-These telemetry settings do not control [desktop diagnostic reports](./diagnostics#desktop-diagnostic-reports). You can share a report with telemetry off. You confirm each upload separately.
+These telemetry settings do not control [diagnostic reports on Desktop, Android and iPhone](./diagnostics#diagnostic-reports-on-desktop-android-and-iphone). You can share a report with telemetry off. You confirm each upload separately.
 
 ## `[sync]`
 

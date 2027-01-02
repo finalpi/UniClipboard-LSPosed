@@ -1,4 +1,5 @@
 {
+  "operationPending": "Warte, bis der aktuelle Vorgang abgeschlossen ist, und versuche es erneut.",
   "keyboard": {
     "title": "Tastatur",
     "status": {
@@ -61,7 +62,9 @@
         "subtitle": "Damit bestätigst du, dass alles funktioniert",
         "instructions": "Tippe auf das Eingabefeld, halte dann die Globustaste gedrückt und wähle Unic.",
         "placeholder": "Tippen, um die Tastatur zu öffnen",
-        "detected": "Erkannt und voller Zugriff erlaubt. Alles erledigt.",
+        "detected": "Vollzugriff wurde kürzlich erkannt. Prüfe den aktuellen Zugriff in den Einstellungen.",
+        "waiting": "Tastatur hinzugefügt. Wechsle zu Unic, um den Vollzugriff zu prüfen.",
+        "unconfirmed": "Tastatur hinzugefügt. Vollzugriff konnte nicht bestätigt werden.",
         "stillOffHint": "Gespeicherte Texte und Links funktionieren auch ohne vollen Zugriff."
       }
     },
@@ -253,13 +256,13 @@
     }
   },
   "sync": {
-    "footer": "Wenn „Empfangenes automatisch kopieren“ aktiviert ist, werden neue Inhalte von gekoppelten Geräten sofort in die Zwischenablage dieses Geräts geschrieben. Ist die Option deaktiviert, werden sie nur auf der Startseite hervorgehoben. „Kopiertes automatisch senden“ liest jeden kopierten Inhalt. Stelle den Zugriff auf die Zwischenablage daher zuerst auf „Erlauben“, damit iOS nicht jedes Mal nachfragt.",
+    "footer": "Fragt iOS beim Einfügen immer wieder nach? Prüfe den Zugriff auf die Zwischenablage.",
     "autoApply": "Empfangenes automatisch kopieren",
     "autoPush": "Kopiertes automatisch senden",
     "sse": "Live-Übertragung (SSE)"
   },
   "extensions": {
-    "footer": "Mit der Teilen-Erweiterung kannst du Inhalte direkt über das iOS-Teilen-Menü anderer Apps an Unic senden.",
+    "footer": "Tippe in einer anderen App auf „Teilen“ und wähle Unic.",
     "keyboard": "Tastatur",
     "share": "Teilen",
     "shortcuts": "Kurzbefehle"
@@ -270,5 +273,46 @@
   },
   "general": {
     "checkUpdateOnLaunch": "Beim Start nach Updates suchen"
+  },
+  "supportReports": {
+    "title": "Diagnosebericht",
+    "entry": "Bericht teilen",
+    "entryDescription": "Vor dem Hochladen prüfen. Der Support braucht nur die Berichts-ID.",
+    "partial": "Einige Einträge fehlen.",
+    "upload": "Hochladen",
+    "history": "Frühere Berichte",
+    "new": "Neuer Bericht",
+    "copyID": "ID kopieren",
+    "deleteTitle": "Bericht aus der Cloud löschen?",
+    "deleteDescription": "Der Support verliert den Zugriff. Bereits gelesene Informationen lassen sich nicht zurückholen.",
+    "delete": "Bericht löschen",
+    "retryDelete": "Erneut löschen",
+    "confirmDelete": "Löschen bestätigen",
+    "retry": "Erneut hochladen",
+    "rejected": "Bericht abgelehnt. Systemzeit prüfen oder lokale Protokolle exportieren.",
+    "limited": "Zu viele Anfragen. Später erneut versuchen.",
+    "expiredPreview": "Vorschau abgelaufen. Neuen Bericht erstellen.",
+    "empty": "Keine passenden Einträge in den letzten 24 Stunden.",
+    "denied": "Anfrage abgelehnt. Zugriffsrechte prüfen.",
+    "recipient": "Der Unic-Support und autorisierte KI-Assistenten können den Bericht über die ID abrufen und bei der Fehlersuche helfen.",
+    "pending": "Upload nicht bestätigt",
+    "privacy": "Ohne Inhalte der Zwischenablage, Gerätenamen oder Adressen.",
+    "sendID": "Kopieren Sie die ID und senden Sie sie an den Support. Eine Datei ist nicht nötig.",
+    "retention": "Der Bericht ist 7 Tage verfügbar. Sie können ihn früher löschen.",
+    "unconfirmed": "Der Upload könnte abgeschlossen sein. Prüfen Sie vor dem erneuten Senden den Status.",
+    "deleted": "Bericht gelöscht",
+    "window": "Einträge der letzten 24 Stunden",
+    "check": "Status prüfen",
+    "deleting": "Löschen nicht bestätigt",
+    "missing": "Noch keine Berichts-ID. Später erneut prüfen.",
+    "deleteUnconfirmed": "Versuchen Sie es erneut. Der Support kann den Bericht möglicherweise noch abrufen.",
+    "summary": "{{count}} Einträge · {{size}}",
+    "working": "Wird verarbeitet …",
+    "submitted": "Gesendet",
+    "expires": "Verfügbar bis",
+    "expiredID": "Dieser Bericht ist abgelaufen.",
+    "copied": "Kopiert",
+    "unavailable": "Der Bericht konnte nicht gelesen werden. Versuche es erneut.",
+    "storage": "Der private Berichtsverlauf konnte nicht geöffnet werden."
   }
 }

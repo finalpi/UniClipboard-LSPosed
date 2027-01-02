@@ -11,6 +11,25 @@ from pr_changes import ROOT, load_yaml, workflow_on
 
 BATCH = ".github/workflows/batch-checks.yml"
 SCRIPT = ROOT / "tools/ci/pr_batch.py"
+DESKTOP = {"desktop_designspec", "packages", "nix", "vendor"}
+MATRICES = {
+    "cli": {"cli"}, "desktop": DESKTOP,
+    "ios": {"mobile"}, "android": {"mobile"}, "harmonyos": {"harmonyos"},
+    "mobile": {"mobile", "harmonyos"},
+    "both": DESKTOP | {"cli", "mobile", "harmonyos"},
+    "full": DESKTOP | {"cli", "mobile", "harmonyos", "formal", "full"},
+}
+
+
+def checks(intent, source, success=True):
+    rows = {job: {"result": "success" if job in MATRICES[intent] else "skipped"} for job in MATRICES["full"]}
+    if intent in ("ios", "mobile", "both", "full"):
+        rows["mobile"]["outputs"] = {"ios_pixels": source}
+    if not success:
+        rows[sorted(MATRICES[intent])[0]]["result"] = "failure"
+    return rows
+
+
 GH = r'''#!/usr/bin/env python3
 import base64, json, os, subprocess, sys
 from pathlib import Path
@@ -50,19 +69,24 @@ elif "/issues?" in sys.argv[-1]:
 elif "/actions/runs/" in sys.argv[2]:
     run = sys.argv[2].split("/")[-1]
     ledger = json.loads(state.read_text())
-    if os.getenv("PENDING_JOINT") and run in ("805", "806"):
+    if os.getenv("PENDING_JOINT") and run in ("804", "805", "806"):
         source = os.environ["PENDING_JOINT"]
         scopes = ledger["packages"][source]
-        if run == "805" and "both" not in scopes:
-            scopes["mobile"].update(status="failure", superseded_by="806")
-            scopes["both"] = dict(run="806", status="running", intent="both", source=source)
-            state.write_text(json.dumps(ledger))
-            print(json.dumps(dict(id=805, path=".github/workflows/batch-checks.yml", event="workflow_dispatch",
-                                  head_branch="main", status="in_progress",
-                                  repository=dict(full_name="UniClipboard/UniClipboard"))))
-            sys.exit(0)
+        if run in ("804", "805"):
+            current, following, next_run = ("ios", "mobile", "805") if run == "804" else ("mobile", "both", "806")
+            if following not in scopes:
+                scopes[current].update(status="failure", superseded_by=next_run)
+                scopes[following] = dict(run=next_run, status="running", intent=following, source=source)
+                state.write_text(json.dumps(ledger))
+                if "ios" not in scopes or run == "804":
+                    print(json.dumps(dict(id=int(run), path=".github/workflows/batch-checks.yml", event="workflow_dispatch",
+                                          head_branch="main", status="in_progress",
+                                          repository=dict(full_name="UniClipboard/UniClipboard"))))
+                    sys.exit(0)
         if run == "806":
             scopes["both"].update(status=os.environ["JOINT_RESULT"], controller=source, attempt=1)
+            if os.environ["JOINT_RESULT"] == "success":
+                scopes["both"].update(ios_pixels=source, desktop_designspec=True, checks=["cli", "harmonyos"])
             state.write_text(json.dumps(ledger))
     if ledger.get("active", {}).get("run") == run:
         print(json.dumps(dict(id=int(run), path=".github/workflows/batch-checks.yml", event="push",
@@ -91,14 +115,25 @@ elif sys.argv[2].endswith("/batch-checks.yml/dispatches"):
     run = 100 + len(log.read_text().splitlines())
     env = dict(os.environ, RELEASE_SOURCE=source, RELEASE_INTENT=data["inputs"]["release_intent"], GITHUB_EVENT_NAME="workflow_dispatch",
                GITHUB_RUN_ID=str(run), SOURCE_SHA=source, SUCCESS=os.getenv("FIXTURE_SUCCESS", "true"))
+    def snapshot(intent, ok):
+        rows = json.loads(os.environ["FIXTURE_CHECKS"])[intent]
+        if ok != "true":
+            next(row for row in rows.values() if row["result"] == "success")["result"] = "failure"
+        return json.dumps(rows)
+    env["CHECK_RESULTS"] = snapshot(env["RELEASE_INTENT"], env["SUCCESS"])
     cmd = [sys.executable, "-B", env["CONTROLLER"]]
     Path(env["GITHUB_OUTPUT"]).write_text("")
     subprocess.run(cmd + ["claim"], env=env, check=True, stdout=sys.stderr)
     outputs = dict(row.split("=", 1) for row in Path(env["GITHUB_OUTPUT"]).read_text().splitlines())
     assert outputs["source"] == source and outputs["intent"] == env["RELEASE_INTENT"]
+    required = json.loads(env["CHECK_RESULTS"])
+    assert set(json.loads(outputs["checks"])) == {k for k,v in required.items() if v["result"] != "skipped"}
+    native = outputs["intent"]
+    assert json.loads(outputs["platforms"]) == ([native] if native in ("ios", "android") else
+                                               ["ios", "android"] if native in ("mobile", "both") else [])
     subprocess.run(cmd + ["finish"], env=env, check=env["SUCCESS"] == "true", stdout=sys.stderr)
     if os.getenv("JOINT_RACE"):
-        joint = dict(env, RELEASE_INTENT="both", GITHUB_RUN_ID="804", SUCCESS="true")
+        joint = dict(env, RELEASE_INTENT="both", GITHUB_RUN_ID="803", SUCCESS="true", CHECK_RESULTS=snapshot("both", "true"))
         subprocess.run(cmd + ["claim"], env=joint, check=True, stdout=sys.stderr)
         subprocess.run(cmd + ["finish"], env=joint, check=True, stdout=sys.stderr)
     print(json.dumps(dict(workflow_run_id=run)))
@@ -135,20 +170,30 @@ def exercise(repo):
 
     def invoke(label, command, run, ok=True, **kwargs):
         (repo / "output").write_text("")
+        if command == "finish" and "CHECK_RESULTS" not in kwargs:
+            kwargs["CHECK_RESULTS"] = json.dumps(checks(kwargs.get("RELEASE_INTENT", "full"),
+                                                       kwargs["SOURCE_SHA"], kwargs["SUCCESS"] == "true"))
         result = subprocess.run([sys.executable, "-B", SCRIPT, command], cwd=repo,
                                 env=dict(env, GITHUB_RUN_ID=str(run), **kwargs), capture_output=True,
                                 text=True, timeout=45, check=False)
         if (result.returncode == 0) != ok:
             raise AssertionError((label, result.stderr[-700:]))
         outputs = dict(row.split("=", 1) for row in (repo / "output").read_text().splitlines())
+        if "intent" in outputs:
+            intent = outputs["intent"]
+            assert set(json.loads(outputs.pop("checks"))) == MATRICES[intent]
+            platforms = json.loads(outputs.pop("platforms"))
+            assert platforms == ([intent] if intent in ("android", "ios") else
+                                 ["ios", "android"] if "mobile" in MATRICES[intent] else [])
         results[label] = {"accepted": ok, "outputs": outputs}
         return outputs
 
     def release(label, source, dispatch, ok=True, intent="both", error="", checkout=repo, **overrides):
         log = checkout / "dispatches"
         before = log.read_text() if log.exists() else ""
-        result = subprocess.run([sys.executable, "-B", SCRIPT.with_name("release_gate.py"), source, intent],
-                                cwd=checkout, env=dict(env, CONTROLLER=str(SCRIPT), **overrides),
+        request = f"release/{intent}-alpha-v2.0.0-build.1" if overrides.get("GITHUB_EVENT_NAME") == "pull_request" else intent
+        result = subprocess.run([sys.executable, "-B", SCRIPT.with_name("release_gate.py"), source, request],
+                                cwd=checkout, env=dict(env, CONTROLLER=str(SCRIPT), FIXTURE_CHECKS=json.dumps({k: checks(k, source) for k in MATRICES}), **overrides),
                                 capture_output=True, text=True, timeout=45, check=False)
         after = log.read_text() if log.exists() else ""
         if (result.returncode == 0) != ok or after != before + (source + "\n" if dispatch else "") or error not in result.stderr:
@@ -181,6 +226,43 @@ def exercise(repo):
     assert not invoke("nine", "claim", 1)
     release("early-release", tips[8], True)
     release("same-source", tips[8], False)
+    receipt = repo / "ledger.json"
+    saved = receipt.read_bytes(), (repo / "dispatches").read_bytes()
+    for product in ("cli", "ios", "android", "harmonyos"):
+        release("joint-covers-" + product, tips[8], False, intent=product)
+    state = json.loads(saved[0])
+    state["packages"][tips[8]]["both"].pop("checks")
+    receipt.write_text(json.dumps(state))
+    release("historical-joint-lacks-cli", tips[8], True, intent="cli")
+    release("historical-joint-lacks-harmonyos", tips[8], True, intent="harmonyos")
+    state["packages"].clear()
+    receipt.write_text(json.dumps(state))
+    for product in ("cli", "ios", "android", "harmonyos"):
+        release("only-" + product, tips[8], True, intent=product)
+        release("reuse-" + product, tips[8], False, intent=product)
+    release("singles-cannot-authorize-mobile", tips[8], True, intent="mobile")
+    for product in ("ios", "android", "harmonyos"):
+        release("mobile-covers-" + product, tips[8], False, intent=product)
+    receipt.write_bytes(saved[0])
+    (repo / "dispatches").write_bytes(saved[1])
+    # Each product needs its own pixel evidence, including when reusing a joint run.
+    receipt = repo / "ledger.json"
+    prior = receipt.read_bytes()
+    dispatches = (repo / "dispatches").read_bytes()
+    history = json.loads(prior)
+    assert history["packages"][tips[8]]["both"].pop("ios_pixels") == tips[8]
+    for product in ("desktop", "mobile", "both"):
+        receipt.write_text(json.dumps(history))
+        release("missing-ios-" + product, tips[8], product != "desktop", intent=product)
+    history = json.loads(prior)
+    assert history["packages"][tips[8]]["both"].pop("desktop_designspec") is True
+    receipt.write_text(json.dumps(history))
+    release("legacy-mobile", tips[8], False, intent="mobile")
+    for product in ("desktop", "both"):
+        receipt.write_text(json.dumps(history))
+        release("legacy-" + product, tips[8], True, intent=product)
+    receipt.write_bytes(prior)
+    (repo / "dispatches").write_bytes(dispatches)
     release("wrong-workflow", tips[8], False, False, FIXTURE_PATH="another.yml")
     release("deleted-result", tips[8], True, MISSING_RUN="101")
     release("both-covers-mobile", tips[8], False, intent="mobile")
@@ -208,6 +290,14 @@ def exercise(repo):
     assert (repo / "ledger.json").read_bytes() == checked
     # A verified tip can already have a receipt before the daily schedule runs.
     ledger["cursor"] = start
+    assert ledger["gates"][tips[8]].pop("ios_pixels") == tips[8]
+    receipt.write_text(json.dumps(ledger))
+    assert invoke("daily-missing-ios", "claim", 89, **daily) == expected
+    ledger["gates"][tips[8]]["ios_pixels"] = tips[8]
+    assert ledger["gates"][tips[8]].pop("desktop_designspec") is True
+    receipt.write_text(json.dumps(ledger))
+    assert invoke("daily-missing-pixels", "claim", 89, **daily) == expected
+    ledger["gates"][tips[8]]["desktop_designspec"] = True
     del ledger["gates"][tips[8]]["formal"]
     (repo / "ledger.json").write_text(json.dumps(ledger))
     assert invoke("daily-missing-formal", "claim", 90, **daily) == expected
@@ -273,8 +363,44 @@ def exercise(repo):
     running = (repo / "ledger.json").read_bytes()
     # A package run cannot close or bypass the overlapping batch.
     scopes = {"GITHUB_EVENT_NAME": "workflow_dispatch", "RELEASE_SOURCE": tips[7]}
+    for n, product in enumerate(("cli", "ios", "android", "harmonyos"), 220):
+        args = dict(scopes, RELEASE_INTENT=product)
+        invoke("claim-only-" + product, "claim", n, **args)
+        for label, key, result in (("unexpected-job", "packages", "success"),
+                                   ("missing-job", next(iter(MATRICES[product])), "skipped")):
+            snapshot = receipt.read_bytes()
+            invalid = checks(product, tips[7])
+            invalid[key]["result"] = result
+            invoke(label + "-" + product, "finish", n, False, SOURCE_SHA=tips[7],
+                   CHECK_RESULTS=json.dumps(invalid), **args)
+            assert json.loads(receipt.read_bytes())["packages"][tips[7]][product]["status"] == "failure"
+            receipt.write_bytes(snapshot)
+    receipt.write_bytes(running)
     for n, product in enumerate(("mobile", "desktop"), 200):
         assert invoke("parallel-" + product, "claim", n, RELEASE_INTENT=product, **scopes)["intent"] == product
+    for result in ("skipped", "failure", "cancelled", "missing"):
+        snapshot = (repo / "ledger.json").read_bytes()
+        evidence = checks("desktop", tips[7])
+        if result == "missing":
+            del evidence["desktop_designspec"]
+        else:
+            evidence["desktop_designspec"]["result"] = result
+        invoke("reject-pixels-" + result, "finish", 201, False, RELEASE_INTENT="desktop",
+               SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps(evidence), **scopes)
+        assert json.loads((repo / "ledger.json").read_bytes())["packages"][tips[7]]["desktop"]["status"] == "failure"
+        (repo / "ledger.json").write_bytes(snapshot)
+    for result in ("skipped", "failure", "cancelled", "missing", "wrong-source"):
+        evidence = checks("mobile", tips[7])
+        if result == "missing":
+            del evidence["mobile"]["outputs"]["ios_pixels"]
+        elif result == "wrong-source":
+            evidence["mobile"]["outputs"]["ios_pixels"] = tips[6]
+        else:
+            evidence["mobile"]["result"] = result
+        invoke("reject-ios-" + result, "finish", 200, False, RELEASE_INTENT="mobile",
+               SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps(evidence), **scopes)
+        assert json.loads((repo / "ledger.json").read_bytes())["packages"][tips[7]]["mobile"]["status"] == "failure"
+        (repo / "ledger.json").write_bytes(snapshot)
     for n, product in ((201, "desktop"), (200, "mobile")):
         invoke("record-" + product, "finish", n, RELEASE_INTENT=product,
                SOURCE_SHA=tips[7], SUCCESS="true", **scopes)
@@ -323,6 +449,8 @@ def exercise(repo):
     assert "Ten merged PRs on main with release_source empty" in issue["body"]
     assert all(f"#{n}" in issue["body"] for n in range(1, 11))
     release("failed-batch-blocks-release", tips[9], False, False, error="actions/runs/2")
+    for product in ("cli", "ios", "android", "harmonyos"):
+        release("failed-batch-blocks-" + product, tips[9], False, False, product, error="actions/runs/2")
     assert invoke("hourly-reconcile", "claim", 3, GITHUB_EVENT_NAME="schedule") == {"repair": "true"}
     invoke("reuse-closed-issue", "repair", 3)
     assert json.loads((repo / "ledger.json").read_text())["active"]["repair_issue"] == 42
@@ -477,6 +605,10 @@ def exercise(repo):
         source=head, intent="mobile", run="915", attempt=1, controller=squash, status="success")
     accepted["active"]["source"] = accepted["active"]["prs"][-1]["sha"] = amended
     (repo / "ledger.json").write_text(json.dumps(accepted))
+    release("squash-missing-ios-proof", head, False, False, "mobile", error="Unresolved ten-PR batch",
+            RELEASE_PULLS=json.dumps([pr]))
+    accepted["packages"][head]["mobile"].update(ios_pixels=head, checks=["harmonyos"])
+    (repo / "ledger.json").write_text(json.dumps(accepted))
     release("exact-squash-proof-before-new-batch", head, False, intent="mobile", RELEASE_PULLS=json.dumps([pr]))
     (repo / "ledger.json").write_bytes(locked)
     release("squash-reject-different-tree", head, False, False, "mobile",
@@ -527,6 +659,7 @@ def exercise(repo):
     release("joint-success-after-single-failure", superseded, True, intent="mobile",
             FIXTURE_SUCCESS="false", JOINT_RACE="1")
     pending = edit("pending.go", "package main")
+    before_pending = (repo / "ledger.json").read_bytes()
     invoke("pending-single", "claim", 805, GITHUB_EVENT_NAME="workflow_dispatch",
            RELEASE_SOURCE=pending, RELEASE_INTENT="mobile")
     original = (repo / "ledger.json").read_bytes()
@@ -535,6 +668,17 @@ def exercise(repo):
         release("existing-replaced-" + result, pending, False, result == "success", "mobile",
                 PENDING_JOINT=pending, JOINT_RESULT=result)
         assert json.loads((repo / "ledger.json").read_text())["packages"][pending]["both"]["status"] == result
+    # Replay the same workflow IDs with an earlier iOS claim.
+    (repo / "ledger.json").write_bytes(before_pending)
+    chained = edit("chained.go", "package main")
+    invoke("pending-ios", "claim", 804, GITHUB_EVENT_NAME="workflow_dispatch",
+           RELEASE_SOURCE=chained, RELEASE_INTENT="ios")
+    original = (repo / "ledger.json").read_bytes()
+    for result in ("failure", "success"):
+        (repo / "ledger.json").write_bytes(original)
+        release("ios-mobile-both-" + result, chained, False, result == "success", "ios",
+                PENDING_JOINT=chained, JOINT_RESULT=result)
+        assert json.loads((repo / "ledger.json").read_text())["packages"][chained]["both"]["status"] == result
     release("future-revision", "0"*40, False, False)
     release("historical-candidate", bad, False)
     release("cancelled-evidence", bad, True, False, FIXTURE_RESULT="cancelled")
@@ -543,20 +687,47 @@ def exercise(repo):
     return results
 
 
+def ios_pixel_receipt(steps, source):
+    run, = [step for step in steps if "--suite pixels" in step.get("run", "")]
+    check, = [step for step in steps if step.get("id") == "pixels"]
+    assert run["if"] == check["if"] == "inputs.platform == 'ios'"
+    assert run["run"].index("--suite pixels") < run["run"].index("--suite native")
+    assert "--output e2e/results/ios-pixels" in run["run"]
+    assert check["working-directory"] == "app/mobile/e2e/results/ios-pixels"
+    assert check["env"]["SOURCE_SHA"] == "${{ inputs.source_sha }}"
+    identity = {"commit": source, "worktreeSha256": None}
+    report = {theme: {"native": {"routes": {"fixture": {}}}} for theme in ("light", "dark")}
+    receipt = dict(status="passed", platform="ios", suite="pixels", completed=["pixels"],
+                   testSource=identity, buildSource=identity, pixels=report)
+    with TemporaryDirectory() as tmp:
+        output = Path(tmp) / "outputs"
+        env = dict(os.environ, SOURCE_SHA=source, GITHUB_OUTPUT=str(output))
+        for changes in ({}, {"empty": True}, {"status": "failed"}, {"completed": []}, {"buildSource": {"commit": "old"}},
+                        {"testSource": dict(identity, worktreeSha256="dirty")}, {"pixels": {"light": report["light"]}}):
+            output.write_text("")
+            data = dict(receipt, **changes)
+            (Path(tmp) / "receipt.json").write_text("" if changes.get("empty") else json.dumps(data))
+            (Path(tmp) / "pixels.json").write_text(json.dumps(data["pixels"]))
+            result = subprocess.run(["bash", "-eo", "pipefail", "-c", check["run"]], env=env, cwd=tmp)
+            assert (result.returncode == 0) == (not changes)
+            assert output.read_text().strip() == ("" if changes else "ios_pixels=" + source)
+
+
 def mobile_archives(jobs):
     pack, = [step["run"] for step in jobs["build"]["steps"] if step.get("id") == "pack"]
     verify, = [step["run"] for step in jobs["test"]["steps"] if "DIGEST" in step.get("env", {})]
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    ios_pixel_receipt(jobs["test"]["steps"], source)
     for platform in ("android", "ios"):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = {**os.environ, "UNIC_MOBILE_RELEASE_PLATFORM": platform, "GITHUB_RUN_ATTEMPT": "1",
                    "GITHUB_OUTPUT": str(root / "outputs"), "RUNNER_TEMP": tmp}
-            names = ["android-native", "android-demo"] if platform == "android" else ["ios-build"]
+            names = ["android-native"] if platform == "android" else ["ios-build"]
             for name in names:
                 (root / (name + "-source.json")).write_text(json.dumps({"commit": source}))
             app = "unic-ios/Build/Products/Release-iphonesimulator/Unic.app/Simulator"
-            files = ["unic-native.apk", "unic-demo.apk"] if platform == "android" else [app]
+            files = ["unic-native.apk", "unic-debug.apk", "unic-tests.apk"] if platform == "android" else [app]
             for name in files:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(name)
@@ -636,19 +807,25 @@ def main():
     assert [name for name, job in jobs.items() if job.get("permissions", {}).get("issues") == "write"] == ["repair"]
     assert set(jobs["record"]["needs"]) == set(jobs) - {"record", "repair"}
     for key in set(jobs) - {"claim", "record", "repair"}:
+        if key in ("cli", "harmonyos"):
+            assert jobs[key]["steps"][0]["with"]["ref"] == "${{ needs.claim.outputs.source }}"
+            continue
         assert jobs[key]["with"]["source_sha"] == "${{ needs.claim.outputs.source }}"
-    for keys, predicate in (
-        (("full", "formal"), "== 'full'"),
-        (("mobile",), "!= 'desktop'"),
-        (("packages", "nix", "vendor"), "!= 'mobile'"),
-    ):
-        for key in keys:
-            assert jobs[key]["if"] == f"needs.claim.outputs.source != '' && needs.claim.outputs.intent {predicate}"
+    assert set(jobs["record"]["needs"]) - {"claim"} == MATRICES["full"]
+    for key in MATRICES["full"]:
+        assert jobs[key]["if"] == f"needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), '{key}')"
     assert jobs["formal"]["uses"] == "./.github/workflows/formal-checks.yml"
-    verdict = jobs["record"]["steps"][-1]["env"]["SUCCESS"]
     assert jobs["full"]["with"]["acceptance"] is True
-    assert "react" not in jobs and "needs.react" not in verdict
-    assert "needs.formal.result == needs.full.result" in verdict
+    assert jobs["record"]["steps"][-1]["env"]["CHECK_RESULTS"] == "${{ toJSON(needs) }}"
+    assert jobs["mobile"]["with"]["platforms"] == "${{ needs.claim.outputs.platforms }}"
+    pixels = jobs["desktop_designspec"]
+    assert pixels["uses"] == "./.github/workflows/desktop-designspec.yml"
+    assert pixels["with"]["full"] is True and not pixels["with"].get("receipts")
+    design = load_yaml(workflows / "desktop-designspec.yml")["jobs"]
+    assert design["build"]["steps"][-1]["with"]["name"] == "designspec-race-${{ inputs.source_sha }}"
+    download = next(step for step in design["matrix"]["steps"]
+                    if step.get("uses", "").startswith("actions/download-artifact@"))
+    assert download["with"]["name"] == "${{ inputs.receipts && 'desktopui-race' || 'designspec-race' }}-${{ inputs.source_sha }}"
     formal = load_yaml(workflows / "formal-checks.yml")
     assert set(workflow_on(formal)) == {"workflow_call", "workflow_dispatch"}
     steps = formal["jobs"]["verify"]["steps"]
@@ -660,13 +837,18 @@ def main():
     upload, = (s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["if"] == "always()" and upload["with"]["include-hidden-files"] is True
     assert jobs["mobile"]["with"]["packages_only"] == "${{ needs.claim.outputs.intent != 'full' }}"
-    assert load_yaml(workflows / "check-expo.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
+    assert load_yaml(workflows / "check-mobile.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
     # Successful producers must survive a failed device job. No sibling platform dependency.
-    mobile = load_yaml(workflows / "check-expo.yml")["jobs"]
+    mobile = load_yaml(workflows / "check-mobile.yml")["jobs"]
     assert mobile["engine"]["needs"] == "build-engine"
     assert mobile["native"]["uses"] == "./.github/workflows/mobile-native.yml"
-    assert set(mobile["native"]["strategy"]["matrix"]["platform"]) == {"ios", "android"}
-    mobile_archives(load_yaml(workflows / "mobile-native.yml")["jobs"])
+    assert "fromJSON(inputs.platforms" in mobile["native"]["strategy"]["matrix"]["platform"]
+    native = load_yaml(workflows / "mobile-native.yml")
+    for workflow, job in ((native, "test"), (load_yaml(workflows / "check-mobile.yml"), "native")):
+        output = workflow_on(workflow)["workflow_call"]["outputs"]["ios_pixels"]
+        assert output["value"] == "${{ jobs." + job + ".outputs.ios_pixels }}"
+    assert native["jobs"]["test"]["outputs"]["ios_pixels"] == "${{ steps.pixels.outputs.ios_pixels }}"
+    mobile_archives(native["jobs"])
     for file in ("mobile-native", "native-desktop-target"):
         pair = load_yaml(workflows / (file + ".yml"))["jobs"]
         assert pair["test"]["needs"] == "build"
@@ -698,10 +880,14 @@ def main():
         gate, = [key for key, job in graph.items() if job.get("uses") == "./.github/workflows/release-gate.yml"]
         assert graph[gate]["permissions"] == {"contents": "read", "actions": "write", "pull-requests": "read"}
         intent = graph[gate]["with"]["intent"]
-        if filename in ("prepare-release", "release-on-merge"):
-            assert all(word in intent for word in ("mobile", "desktop", "android", "ios"))
+        if filename == "prepare-release":
+            assert intent == "${{ needs.prepare.outputs.platform }}"
+        elif filename == "release-on-merge":
+            assert "github.event.pull_request.head.ref" in intent
         else:
-            assert intent == ("mobile" if any(x in filename for x in ("ios", "android", "fdroid")) else "desktop")
+            expected = "android" if "fdroid" in filename else "cli" if filename == "promote" else next(
+                p for p in ("ios", "android", "cli", "desktop") if p in filename)
+            assert intent == expected
         for key in consumers:
             job = graph[key]
             assert gate in job["needs"], (filename, key)

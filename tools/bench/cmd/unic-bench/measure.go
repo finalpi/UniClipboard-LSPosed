@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
@@ -21,6 +22,7 @@ import (
 )
 
 type request struct {
+	Mobile    *mobilebench.Lab   `json:"mobile,omitempty"`
 	Budget    *report.BudgetFile `json:"budget,omitempty"`
 	Base      string             `json:"-"`
 	Candidate string             `json:"-"`
@@ -106,13 +108,34 @@ func (q request) execute(ctx context.Context, stdout, stderr io.Writer, machine 
 	return r.runFrozen(ctx, stderr, root, frozen)
 }
 
-func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen string) error {
+func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen string) (err error) {
 	q := r.request
 	sides := []string{"candidate"}
 	if q.Base != "" {
 		sides = []string{"base", "candidate"}
 	}
 	var fixtures []string
+	if mobilebench.IsMobile(q.Work[0].ID) {
+		fixtures = append(fixtures, mobilebench.Flow)
+		if q.Work[0].ID != mobilebench.ID {
+			fixtures = append(fixtures, mobilebench.HomeFlow, mobilebench.Fixture)
+		}
+		id := q.Work[0].ID
+		if id == mobilebench.AndroidSync {
+			fixtures = append(fixtures, mobilebench.Perf+"sync.mjs")
+		}
+		if mobilebench.Android(id) || mobilebench.Action(id) != "" {
+			for _, file := range []string{"round.mjs", "android.mjs", "interaction.mjs", "parsers.mjs"} {
+				fixtures = append(fixtures, mobilebench.Perf+file)
+			}
+			if action := mobilebench.Action(id); action != "" {
+				fixtures = append(fixtures, mobilebench.Perf+"flows/"+action+".mjs")
+				if !mobilebench.Android(id) {
+					fixtures = append(fixtures, mobilebench.Perf+"animation.py")
+				}
+			}
+		}
+	}
 	if slices.ContainsFunc(q.Work, func(w workload) bool { return w.ID == report.ClipboardLatency }) {
 		fixtures = append(fixtures, "engine/clipboard_latency_darwin_test.go")
 	}
@@ -132,6 +155,20 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 	}
 	if q.Base != "" && r.Sources["base"].Harness != r.Sources["candidate"].Harness {
 		return &exitError{exitIncompatible, errors.New("benchmark harness changed between snapshots")}
+	}
+	if mobilebench.IsMobile(q.Work[0].ID) {
+		r.Mobile = &mobilebench.Lab{Scenario: q.Work[0].ID}
+		if mobilebench.Sync(q.Work[0].ID) {
+			r.Mobile.Profile = q.Profile
+		}
+		defer func() { err = errors.Join(err, r.Mobile.Close()) }()
+		commits := map[string]string{}
+		for side, id := range r.Sources {
+			commits[side] = id.Commit
+		}
+		if err := r.Mobile.Start(ctx, filepath.Join(frozen, "candidate"), commits); err != nil {
+			return err
+		}
 	}
 	for _, w := range q.Work {
 		if err := r.runWork(ctx, stderr, frozen, w, slices.Clone(sides)); err != nil {
@@ -174,6 +211,8 @@ func (q request) measure(ctx context.Context, source snapshot.Identity, root, ou
 	var metrics []sample.Metric
 	var err error
 	switch {
+	case mobilebench.IsMobile(w.ID):
+		metrics, err = q.Mobile.Run(ctx, filepath.Base(root), out, w.Dataset)
 	case w.ID == report.QuickPanelMemory:
 		metrics, err = scenarios.QuickPanelMemory(ctx, root, out)
 	case w.ID == "desktop.helper-memory":
@@ -242,6 +281,17 @@ func desktop(ctx context.Context, root, out string, w workload, profile string) 
 			for _, v := range lat.SamplesMs {
 				metrics = append(metrics, sample.Metric{Name: prefix + key, Unit: "ms", Value: v})
 			}
+		}
+		if sc.ID == scenarios.ScenarioDrop {
+			if len(sc.Phases) != 3 || sc.Phases[0].Phase != "drop-standby" || sc.Phases[1].Phase != "drop-visible" || sc.Phases[2].Phase != "drop-closed" ||
+				len(sc.Latencies["cold_first_frame_ms"].SamplesMs) != 1 || len(sc.Latencies["warm_first_frame_ms"].SamplesMs) != scenarios.DropCycles {
+				return nil, errors.New("incomplete Drop lifecycle")
+			}
+			idle, open, closed := sc.Phases[0], sc.Phases[1], sc.Phases[2]
+			metrics = append(metrics,
+				sample.Metric{Name: prefix + "visible_delta_bytes", Unit: "bytes", Value: open.PrimaryMemoryBytes.Median - idle.PrimaryMemoryBytes.Median},
+				sample.Metric{Name: prefix + "visible_delta_cpu", Unit: "pp", Value: open.CPUPercentMean - idle.CPUPercentMean},
+				sample.Metric{Name: prefix + "retained_bytes", Unit: "bytes", Value: closed.PrimaryMemoryBytes.Median - idle.PrimaryMemoryBytes.Median})
 		}
 		if sc.LeakCheck != nil {
 			metrics = append(metrics, sample.Metric{Name: prefix + "leak", Unit: "bytes/round", Value: sc.LeakCheck.SlopeBytesPerRound})

@@ -100,22 +100,11 @@ Because iOS suspends background apps and limits silent clipboard reads, choose a
 </Tab>
 <Tab value="Android Mobile">
 
-On Android, toggle **Auto-copy received** and **Auto-send copied** separately under **Settings → Clipboard sync**.
+On Android, open **Settings** and look under **Clipboard sync** to toggle **Auto-copy received** and **Auto-send copied** separately.
 
-Open **Settings → Background → Background reading** to choose a method: **Shizuku** (recommended, no overlay), **ADB events** (triggered on copy), or **Timed polling** (no computer needed). See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for setup details.
+To send what you copy in other apps, open **Settings → Background** and turn on [**Background sync**](./mobile#background-auto-sync). Under **Receive and send**, check that **Auto-send copied** and **Send in background** are both on.
 
-<div className="my-4 flex flex-wrap justify-center gap-6">
-  <img
-    src="/images/docs/core-features/android-clipboard-list.png"
-    alt="Android card-based clipboard history showing text, links, images, and files"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-  <img
-    src="/images/docs/core-features/android-sync-settings.png"
-    alt="Android Clipboard Sync settings for Auto-copy received, Auto-send copied, and background access"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-</div>
+Under **Background clipboard access**, choose **Shizuku** (no overlay), **ADB events** (triggered on copy), or **Timed polling** (no computer needed). See [how to switch methods and grant permission](./mobile#background-clipboard-access-methods).
 
 </Tab>
 </Tabs>
@@ -176,8 +165,6 @@ unic config set sync.cross_network_file_max_bytes '"50MiB"'
 See [Configuration File](../reference/configuration) for all options.
 
 ## Explicit Send & Large Files on LAN
-
-To send from another app on your computer, start dragging the item, then hold `Alt` (`Option` on macOS) for half a second. Release over the paired device’s avatar in [Drop](./drop).
 
 When automatic sync is off, or you only want to send an item to one specific device, click **Send to…** in the desktop detail pane or context menu, press `Cmd+Shift+D` / `Ctrl+Shift+D` in the [Quick Panel](./quick-panel), or use the **Send to** sheet on mobile. In the CLI, run `unic send`:
 
@@ -248,6 +235,10 @@ If both devices have approved LAN Direct and both LAN and P2P connections are av
 
 - **If the item qualifies for Hybrid Relay**, the direct connection checks share a **100 ms** limit. If the last P2P path check has expired, Unic rechecks the existing connection once within that limit. The first confirmed direct path wins, with LAN Direct preferred in a tie. If neither path confirms a direct connection in time, Unic prefers Hybrid Relay.
 - **If the item can’t use Hybrid Relay**, the LAN check can take up to **500 ms**. Unic can still use a P2P connection allowed by your settings, even if it goes through DERP.
+
+The LAN check includes waiting for a reply and verifying permission on your device. If Unic switches routes, it also checks permission for the new route. This can add time before the transfer starts.
+
+In desktop history, expand an item’s sync status to see the result for each device. If Unic first selected LAN Direct, the label beside the device name shows whether the send used LAN Direct, P2P, Relay, or both P2P and Relay. To see whether P2P connected directly, check the [Local Audit Log](./audit-log).
 
 ### When a transfer stalls or slows down
 

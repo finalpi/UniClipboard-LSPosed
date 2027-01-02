@@ -1,5 +1,5 @@
 import { ConfigurationConstant } from '@kit.AbilityKit';
-import { Snapshot, Preferences, Device, online, pending } from './Engine';
+import { Snapshot, Preferences, Device, peerStatus, pending } from './Engine';
 import { runtime } from './Provider';
 import { ActionEditor } from './QuickActions';
 import { bg, card, line, warning, Arrow, blue, bytes, DividerRow, Explanation, Glyph, green, ink, Primary, red,
@@ -52,6 +52,7 @@ export struct PreferencesPage {
   page: (section: string) => void = () => {};
   change: (modify: (settings: Preferences) => void) => void = () => {};
   compose: () => void = () => {};
+  shareDiagnostics: () => void = () => {};
   clear: () => void = () => {};
   move: (y: number) => void = () => {};
   back: () => void = () => {};
@@ -94,7 +95,8 @@ export struct PreferencesPage {
   }
 
   @Builder
-  private row(label: string, icon: Resource, color: ResourceColor, target: string, detail: string = '') {
+  private row(label: string, icon: Resource, color: ResourceColor, target: string, detail: string = '',
+    action?: () => void) {
     Row({ space: 12 }) {
       Tile(icon, color, 29, true)
       Text(label).layoutWeight(1).fontSize(16).fontColor(ink).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -104,7 +106,11 @@ export struct PreferencesPage {
       }
       Arrow()
     }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 15, right: 12, top: 10, bottom: 10 }).id('settings-' + target)
-      .clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(() => this.page(target))
+      .clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON)
+      .enabled(!action || !this.busy).onClick(() => {
+        if (action) action();
+        else this.page(target);
+      })
   }
 
   @Builder
@@ -344,7 +350,8 @@ export struct PreferencesPage {
     Column() {
       Info('运行状态', this.state.runtime === 'active' ? '前台运行' : '已暂停', subtle)
       DividerRow(16)
-      Info('已连接设备', String((this.state.devices ?? []).filter((peer: Device) => online(peer)).length), subtle)
+      Info('已连接设备', String((this.state.devices ?? []).filter((peer: Device) =>
+        !peer.lan_request_id && !pending(peer).length && peerStatus(peer, this.state.settings.value.sync) === '在线').length), subtle)
     }.backgroundColor(card).borderRadius(22)
     SectionTitle('传输方式')
     Column() {
@@ -431,11 +438,18 @@ export struct PreferencesPage {
       DividerRow(16)
       Info('已配对设备', String((this.state.devices ?? []).filter((d: Device) => d.trust === 'trusted').length), subtle)
       DividerRow(16)
-      Info('待核对设备', String((this.state.devices ?? []).filter((d: Device) => !!pending(d).length).length), subtle)
+      Info('待核对设备', String((this.state.devices ?? []).filter((d: Device) => !!d.lan_request_id || !!pending(d).length).length), subtle)
       DividerRow(16)
       Info('历史版本', this.state.history_revision, subtle)
     }.width('100%').backgroundColor(card).borderRadius(21)
-    Explanation('仅显示当前运行状态，不包含设备地址、配对码和剪贴板正文。')
+    SectionTitle('联系支持')
+    Column() {
+      this.row('分享诊断报告', $r('app.media.ic_bug'), '#FF9500', 'reports', '获取编号')
+      DividerRow(55)
+      this.row(this.busy ? '正在准备诊断包…' : '分享诊断包', $r('app.media.ic_share'), '#007AFF',
+        'diagnostic-zip', 'ZIP 文件', this.shareDiagnostics)
+    }.borderRadius(21).backgroundColor(card)
+    Explanation('请仅将诊断包分享给可信任的人。')
   }
 
   @Builder

@@ -1,12 +1,13 @@
 import { Attachment, Binding, Device, deviceName, Draft, explain, Item, Operation,
-  reviewScope, Part, peerInfo, pending, Receipt, Preferences, Settings, Transfer, Snapshot } from '../Engine';
+  reviewScope, Part, peerInfo, peerStatus, pending, Receipt, Preferences, Settings, Transfer, Snapshot } from '../Engine';
 import { floatingBarMinimized } from '../shared/floatingBarScroll';
 import { runtime } from '../Provider';
 import { activeTransfers, retryable, HistoryCard, HistoryFeed, HistoryRow, HistoryPreviews, TransferList, KindIcon, titleOf } from '../Cards';
 import { card, line, fade, softEdge, dockSurface, Arrow, Avatar, bg, blue, bytes, Dismiss, DividerRow, Glyph, green, ink, peerColor,
-  PageBackground, peerStatus, Primary, red, soft, subtle, Tile } from '../Components';
+  PageBackground, Primary, red, soft, subtle, Tile } from '../Components';
 import { DevicesPage, FingerprintReview, PeerPanel } from '../Devices';
 import { applyAppearance, Introduction, PreferencesPage } from '../Preferences';
+import { SupportReports } from '../SupportReports';
 import { HistorySearch } from '../HistorySearch';
 import { RecordView } from '../RecordView';
 import { HistoryDock, tabs } from '../HistoryDock';
@@ -133,6 +134,7 @@ struct Index {
     this.clearFile();
   }
   private handleVisibility(): void {
+    if (!this.visible && this.sheet === 'reports') this.dismiss();
     clearInterval(this.timer);
     this.generation++;
     this.cancelHistoryRead();
@@ -660,6 +662,10 @@ struct Index {
       this.switchTab(section === 'home' ? 0 : 1);
       return;
     }
+    if (section === 'reports') {
+      if (!this.busy && !this.sheet && !this.closing) this.sheet = 'reports';
+      return;
+    }
     if (section === 'name') {
       this.nickname = this.snapshot?.settings.value.device_name ?? '';
       this.sheet = 'name';
@@ -670,7 +676,14 @@ struct Index {
     this.sections.push(this.section);
     this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.section = section; });
   }
+  private shareDiagnostics(): void {
+    const version = this.generation;
+    const active = (): boolean => this.active(version) && this.tab === 2 && this.section === 'diagnostics' && !this.sheet;
+    if (active()) this.run(() => this.session.shareDiagnostics(active));
+  }
+
   private backSection(): void {
+    if (this.busy && this.section === 'diagnostics') return;
     const parent = this.sections.pop() ?? '';
     this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, () => { this.section = parent; });
   }
@@ -1199,7 +1212,7 @@ struct Index {
         Stack() { Avatar(d, 46) }.width(65).height(65).borderRadius(34).border({ width: 2, color: soft })
         Text(deviceName(d)).fontSize(15).fontColor(ink).fontWeight(FontWeight.Medium).maxLines(1)
           .maxFontSize(15).minFontSize(12).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.eligible(d) ? peerStatus(d) : '同步已暂停').fontSize(13).fontColor(subtle)
+        Text(this.eligible(d) ? peerStatus(d, this.snapshot?.settings.value.sync) : '同步已暂停').fontSize(13).fontColor(subtle)
       }.width('100%').constraintSize({ minHeight: 145 }).padding(10).justifyContent(FlexAlign.Center).backgroundColor(card)
         .borderRadius(21).border({ width: this.selection.includes(d.id) ? 2 : 0, color: blue })
       if (this.multiple && this.eligible(d)) {
@@ -1208,12 +1221,12 @@ struct Index {
         }.width(22).height(22).borderRadius(11).border({ width: 1, color: this.selection.includes(d.id) ? blue : subtle })
           .backgroundColor(this.selection.includes(d.id) ? blue : card).margin(9)
       } else {
-        Circle().height(7).width(7).fill(this.eligible(d) ? peerColor(d) : subtle).margin({ left: 14, top: 14 })
+        Circle().height(7).width(7).fill(this.eligible(d) ? peerColor(peerStatus(d, this.snapshot?.settings.value.sync)) : subtle).margin({ left: 14, top: 14 })
       }
     }.id(this.eligible(d) ? 'send-target' : 'send-disabled').width('100%')
       .clickEffect({ level: ClickEffectLevel.LIGHT }).enabled(this.eligible(d) && !this.busy).accessibilityGroup(true)
       .accessibilityRole(this.multiple ? AccessibilityRoleType.CHECKBOX : AccessibilityRoleType.BUTTON)
-      .accessibilityText(deviceName(d) + '，' + (this.eligible(d) ? peerStatus(d) : '同步已暂停'))
+      .accessibilityText(deviceName(d) + '，' + (this.eligible(d) ? peerStatus(d, this.snapshot?.settings.value.sync) : '同步已暂停'))
       .accessibilityChecked(this.selection.includes(d.id)).accessibilitySelected(this.selection.includes(d.id))
       .onClick(() => {
         if (!this.multiple) this.sendTo([d.id]);
@@ -1237,7 +1250,7 @@ struct Index {
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(peers, (d: Device) => {
           Column() { this.destination(d) }.width(this.wide ? '33.33%' : '50%').padding(5)
-        }, (d: Device) => d.id + ':' + d.revision + ':' + deviceName(d) + ':' + peerStatus(d) + ':' + this.eligible(d))
+        }, (d: Device) => d.id + ':' + d.revision + ':' + deviceName(d) + ':' + peerStatus(d, this.snapshot?.settings.value.sync) + ':' + this.eligible(d))
       }.width('100%')
     }.align(Alignment.Top).layoutWeight(1).width('100%')
     if (!this.snapshot?.settings.value.sync.enabled) {
@@ -1313,21 +1326,24 @@ struct Index {
       return '核对配对指纹';
     }
     const names: Record<string, string> = { 'retry': '重试传输', 'send': '发送到', 'compose': '添加内容',
-      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'transfers': '传输任务' };
+      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'reports': '诊断报告', 'transfers': '传输任务' };
     return names[this.sheet] ?? '';
   }
 
   @Builder
   private panelContent() {
     if (this.sheet === 'compose') { this.compose() }
-    else if (this.sheet === 'name') {
+    else if (this.sheet === 'reports') {
+      SupportReports({ active: !this.closing && this.visible, granted: this.granted })
+    } else if (this.sheet === 'name') {
       Column({ space: 14 }) {
         TextInput({ text: this.nickname }).fontColor(ink).onChange((value: string) => { this.nickname = value; })
           .maxLength(60).backgroundColor(card).height(54)
         Primary('保存', () => this.run(() => this.changeSettings()), !this.busy && !!this.nickname.trim())
       }
     } else if (this.sheet === 'peer' && this.peer) {
-      PeerPanel({ peer: this.peer, busy: this.busy, rename: (value: string) => this.renamePeer(value),
+      PeerPanel({ peer: this.peer, status: peerStatus(this.peer, this.snapshot?.settings.value.sync),
+        busy: this.busy, rename: (value: string) => this.renamePeer(value),
         sync: (link: Binding, value: boolean) => this.changeBinding(link, value), unpair: () => this.confirmUnpair() })
     } else if (this.sheet === 'retry' && this.selected) {
       this.retryDetail(this.selected)
@@ -1419,6 +1435,7 @@ struct Index {
           PreferencesPage({ state: this.snapshot, section: this.section, busy: this.busy, granted: this.granted,
             page: (value: string) => this.move(value), change: (modify: (s: Preferences) => void) => this.run(() => this.changeSettings(modify)),
             move: (y: number) => this.otherScroll(2, y), back: () => this.backSection(), clear: () => this.clearPreviews(),
+            shareDiagnostics: () => this.shareDiagnostics(),
             compose: () => { this.switchTab(0); this.add(); } })
         }
       }

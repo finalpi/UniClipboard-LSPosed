@@ -8,6 +8,11 @@ final class KeyboardActionPanel: UIView {
   private let status = UILabel()
   private var buttons: [String: KeyboardDeviceButton] = [:]
   private(set) var updateDevices: (([ExtensionDevice]) -> Void)?
+  func devicesUnavailable() {
+    guard updateDevices != nil else { return }
+    updateDevices?([])
+    status.text = strings.unavailable
+  }
 
   init(strings: KeyboardStrings, close: @escaping () -> Void) {
     self.strings = strings
@@ -38,9 +43,29 @@ final class KeyboardActionPanel: UIView {
   @available(*, unavailable)
   required init(coder: NSCoder) { fatalError() }
 
-  func showWords(item: KeyboardClipItem, allowPin: Bool, pin: @escaping () -> Void,
+  func showTextNotice(proceed: (() -> Void)?) {
+    let message = UILabel()
+    message.numberOfLines = 0
+    message.textAlignment = .center
+    message.font = .preferredFont(forTextStyle: .callout)
+    message.adjustsFontSizeToFitWidth = true
+    message.minimumScaleFactor = 0.65
+    message.text = proceed == nil ? strings.copyInApp : strings.longTextWarning
+    stack.addArrangedSubview(message)
+    if let proceed {
+      let button = UIButton(type: .system)
+      KeyboardSheet.styleButton(button, primary: true)
+      button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+      button.setTitle(strings.confirmInsertion, for: .normal)
+      button.addAction(UIAction { _ in proceed() }, for: .touchUpInside)
+      stack.addArrangedSubview(button)
+    }
+    UIAccessibility.post(notification: .screenChanged, argument: message)
+  }
+
+  func showWords(item: KeyboardClipItem, text: String, allowPin: Bool, pin: @escaping () -> Void,
                  insert: @escaping (String) -> Void) {
-    let words = KeyboardWordView(item.message)
+    let words = KeyboardWordView(text)
     let mode = UISegmentedControl(items: [strings.words, strings.characters])
     mode.selectedSegmentIndex = 0
     mode.selectedSegmentTintColor = KeyboardTheme.accent
@@ -148,10 +173,11 @@ final class KeyboardActionPanel: UIView {
       button.render(target: button.target, state: state)
     }
     updateDevices = { [weak self, weak scroll, weak grid] targets in
-      guard let self, self.superview != nil, let grid, let scroll, displayed != targets else { return }
+      guard let self, self.superview != nil, let grid, let scroll else { return }
+      if targets.isEmpty { self.status.text = self.strings.noDevices }
+      guard displayed != targets else { return }
       let layoutChanged = displayed?.map(\.id) != targets.map(\.id)
       displayed = targets
-      self.status.text = self.strings.noDevices
       self.status.isHidden = !targets.isEmpty
       scroll.isHidden = targets.isEmpty
       if layoutChanged {

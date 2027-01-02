@@ -14,6 +14,8 @@ Desktop runtime code must never invoke `unic` to perform a Desktop operation. Th
 Share in-process logic through internal Go packages. Use the documented local service protocol for operations owned by `unicd`. Keep command-line arguments, CLI initialization checks, and CLI exit codes at the CLI entry point.
 
 
+<a id="external-clipboard-api"></a>
+
 ## Sub-contracts
 
 Domain-specific local service endpoints live in focused sub-contracts that inherit the global transport, privacy, event-delivery, and lifecycle invariants in this document:
@@ -40,7 +42,8 @@ Domain-specific local service endpoints live in focused sub-contracts that inher
 
 A snapshot has `Parts` with `Format` and base64 `Data`, and `Files` with absolute `Path`, `Name` and `Size`.
 File paths refer to same-user local files. Engine imports stable references, checks changes on reads, and owns no source file.
-A request body is limited to 96 MiB. Representation and file limits also follow the Engine content contract.
+`POST /v1/submissions` accepts a request body of at most 96 MiB. Representation and file limits also follow the Engine content contract.
+Body limits depend on the route. The three [history search endpoints](local-service-config-contract.md) accept at most 1 MiB per request.
 No operation interprets newest history as the current system clipboard.
 
 The caller supplies a nonempty submission `request_id` of at most 128 bytes.
@@ -50,6 +53,8 @@ A retry with an identical snapshot returns the first result. A different snapsho
 Client disconnection does not cancel admitted processing. Service shutdown cancels the waiting host operation.
 The CLI prints a generated key to stderr before sending. Scripts that require retry control supply `--request-id`.
 The request cache and Engine operation handles do not survive a service restart.
+The service counts submission IDs. Engine separately limits retained operations
+with [`MaxOperations`](engine-clipboard-contract.md#7-资源租约与接收列表).
 History metadata includes `last_seen_at_ms`, the most recent persisted occurrence on this device. A clock rollback cannot decrease this value.
 A distinct submission or receipt can return the same history ID with updated source and occurrence time.
 Creation and successful history application retain separate times. See the [history contract](history-contract.md).
@@ -71,7 +76,7 @@ History restore retains the existing `sync.on_restore` contract. Action applicat
 
 `GET /v1/events` is a best-effort SSE notification stream. Each subscriber has a 32-event queue; overflow drops notifications without blocking the service. Events contain no replay cursor or monotonically increasing sequence. The stream provides no replay or `Last-Event-ID` recovery; its 20-second comment heartbeat only keeps the connection active.
 
-Clients must reconcile authoritative state after interrupted subscriptions and must tolerate missed notifications while a connection remains open. Desktop uses event-triggered reads plus five-second background reconciliation. These background reads do not show foreground loading or replace existing content with a loading placeholder. Pure event-only refresh requires a separate reliable recovery contract before periodic reconciliation can be removed.
+Clients must reconcile authoritative state after interrupted subscriptions and tolerate missed notifications on open connections. The event stream sets no polling interval. [Desktop history](history-search-contract.md#incremental-desktop-browsing) checks the collection revision on relevant events and schedules an idle recovery check at a 30-second interval. A broken stream invalidates cursors and schedules reconciliation. Background reads keep existing content visible.
 
 The content-free event kind `clipboard-copy` signals a new eligible observation from a ready local clipboard adapter. It includes the event timestamp and omits both `Info` and `Peer`. Copies still emit the hint when sync is disabled or no targets are selected. Baselines, stale or repeated observations, empty snapshots, external writes and known or uncertain applied echoes do not emit it. Helper uses this hint for optional Quick Panel prewarming. Missing a hint leaves on-demand opening available.
 
@@ -207,7 +212,7 @@ The private adapter can supply a verified `CopyID` in `observe` and `report`.
 For image writes, include the local write marker only after matching read-back.
 Conditional writes still use the native generation alone. Marker data is excluded from clipboard content, history and transfers.
 An `observe` change marked `LocalOnly` retains the snapshot under the ordinary history policy and skips synchronization.
-These fields have the [Engine observation semantics](engine-contract.md#8-剪贴板观察应用与防回环).
+These fields have the [Engine observation semantics](engine-clipboard-contract.md#8-剪贴板观察应用与防回环).
 Only file application leases remain held until the clipboard changes.
 
 Session expiry withdraws Observe/Apply capabilities, fails pending commands, closes an outstanding application,
@@ -218,9 +223,13 @@ On reconnect the adapter reads a fresh baseline, does not broadcast that content
 The adapter never replays disconnected backlog into the system clipboard.
 Normal GUI close terminates the GUI process and leaves clipboard capture and application running. Lightweight GUI close also terminates tray and quick panel, unregisters the shortcut, and retains the same service generation after confirmed ownership release. Explicit application Quit stops only an owned service. An enabled service retains its adapter until service exit, including after ownership release and after a borrowing Desktop exits. Manual activation opens the GUI again.
 
-On macOS, Windows and Linux, the local Desktop client or Quick Panel uses `POST /v1/desktop/clipboard/enable` to opt in after setup. An existing standalone service can opt in without changing its generation. A CLI-temporary or retiring service rejects opt-in with HTTP 409. The repeated request uses the same adapter. The first successful response follows the ordinary adapter baseline and readiness barrier. Ordinary service startup is headless and needs no graphical session. Clipboard access requires the active macOS console user, an interactive Windows session, or a local X11 or Wayland session on Linux. The setting is in memory and resets when the service stops.
+On macOS, Windows and Linux, the local Desktop client or Quick Panel uses `POST /v1/desktop/clipboard/enable` to opt in after setup. An existing standalone service can opt in without changing its generation. A CLI-temporary or retiring service rejects opt-in with HTTP 409. The repeated request uses the same adapter. The first successful response follows the ordinary adapter baseline and readiness barrier. Direct `unicd` startup is headless and needs no graphical session. Clipboard access requires the active macOS console user, an interactive Windows session, a local X11 or Wayland session on Linux, or local X11 on FreeBSD. The setting is in memory and resets when the service stops.
 
-Linux prefers native Wayland when the compositor exposes `wl_seat` and either `ext_data_control_manager_v1` or `zwlr_data_control_manager_v1` version 2 or later. If native Wayland is unavailable, the adapter tries a reachable local X11 display, including XWayland. An XWayland adapter can observe and apply the selection exposed by the compositor's X11 clipboard bridge. Captures in a Wayland session leave the source application unset. If neither backend is usable on Linux, or the Windows session is unsupported, the enable request returns HTTP 501 with reason `clipboard_unsupported` and observation stays unavailable.
+On FreeBSD and Linux, `unic daemon start` (including foreground mode) and `unic daemon restart` request clipboard access for standalone services in local X11 or supported Linux Wayland sessions. SSH sessions, forwarded X11 displays and absent displays skip detection. The CLI sends the service `instance` ID, resolved `display` and normalized `x11` display (including the Wayland fallback, with `unix:N` equivalent to `:N`) in JSON to `POST /v1/desktop/clipboard/enable/auto`. A session or instance mismatch returns 409 before adapter access. This request does not enable automatic LAN review. Failure leaves the service running. Start can enable a matching existing standalone service. Restart from the local session to change displays.
+
+`--no-clipboard` skips detection for that invocation only. The CLI checks a reused service with `GET /v1/desktop/clipboard/enable/auto?instance=ID`. This returns whether the daemon retains the adapter, including during reconnect, without reading clipboard content. An instance mismatch returns 409. If an existing service has clipboard access, `start --no-clipboard` fails without stopping it. Use `restart --no-clipboard` for a standalone service. A later ordinary start can enable access again.
+
+FreeBSD uses the X11 selection and INCR transfers without source application attribution. An inaccessible display returns 501 with reason `clipboard_unsupported`. Linux prefers native Wayland when the compositor exposes `wl_seat` and either `ext_data_control_manager_v1` or `zwlr_data_control_manager_v1` version 2 or later. If native Wayland is unavailable, the adapter tries a reachable local X11 display, including XWayland. An XWayland adapter can observe and apply the selection exposed by the compositor's X11 clipboard bridge. Captures in a Wayland session leave the source application unset. If neither backend is usable on Linux, or the Windows session is unsupported, the enable request returns HTTP 501 with reason `clipboard_unsupported` and observation stays unavailable.
 
 On macOS, native adapter writes use AppKit's current-host-only option. The adapter only confirms application when the native write generation and read-back match. A confirmed snapshot can be pasted locally. Universal Clipboard does not carry these writes to other devices.
 
@@ -290,19 +299,21 @@ admission or artifact verification.
 
 Global flags `-p`/`--profile NAME` (env `UNIC_PROFILE`) and `--json` apply across CLI commands. Named profiles resolve to `<UserConfigDir>/unic-<name>` (or `unic-development-<name>` in development builds), keeping Unix socket paths short; explicit `--profile` overrides `UNIC_HOME` and `UNIC_SOCK`, while `UNIC_HOME` overrides `UNIC_PROFILE`. `unicd` also accepts `--profile NAME`.
 
-`unic init [--name NAME] [--fresh] [--json]` is the primary first-run initialization entry point. `unic daemon start [--foreground]|stop|restart|status|logs` manages a standalone `unicd` generation without implicitly stopping a `desktop`-owned or `cli-temporary` generation. `unic status [--json]` probes the local socket read-only without launching a temporary service. `unic profile [list|path]`, `unic doctor [--json]`, and `unic completion <bash|zsh|fish|powershell>` operate locally without starting `unicd`.
+`unic init [--name NAME] [--fresh] [--json]` is the primary first-run initialization entry point. `unic daemon start [--foreground] [--no-clipboard]|stop|restart [--no-clipboard]|status|logs` manages a standalone `unicd` generation without implicitly stopping a `desktop`-owned or `cli-temporary` generation. `unic status [--json]` probes the local socket read-only without launching a temporary service. `unic profile [list|path]`, `unic doctor [--json]`, and `unic completion <bash|zsh|fish|powershell>` operate locally without starting `unicd`.
 
 Both `unic` and `uniclip` generate scripts that register both names. Successful generation writes only the script to stdout. Unsupported shells return 2 and list supported shells on stderr. Help, version, script generation and completion callbacks work without a service. Generation and callbacks use static command metadata and never inspect profiles, user configuration or runtime data. Public text help and completion omit development commands. The JSON catalog retains their lifecycle declarations for compatibility.
 
 With terminal stdin and stderr, bare `unic send` opens a content and destination picker. `-i` or `--interactive` also opens the destination picker for supplied input. Explicit interactive mode rejects `--to`, JSON, redirected stdin or stderr and dumb terminals. Piped input without `-i` still reads stdin. Selecting devices, all devices or a transfer code uses the existing named, broadcast or temporary send path respectively. No submission occurs until Enter confirms a destination. Esc or Ctrl+C in the picker exits 4 without sending. `-f` submits local file references; `--png PATH` imports PNG.
 `unic dev submission REQUEST_ID` queries a result. `unic recv list|show|dismiss` exposes transient receives.
 `unic device rename ID [NAME] [--clear]` updates or clears a custom peer name via `PATCH /v1/peers/{id}`. `unic device suggest [list|pair|ignore|restore]` manages introduced candidates (retaining `suggestions` and `suggest-*` aliases). `unic channel pair|add|pause|resume|remove` manages external channels.
+`POST /v1/peers/{id}/reconnect` accepts only `{"revision": N}` with a positive current revision. It calls `ReconnectDevice` and returns the updated peer. The caller must refresh before another reset. A successful request does not guarantee that the remote device is online.
 `GET /v1/status` and `unic status --json` expose the Engine's `sync_compatibility` result in trusted peer entries. `PATCH /v1/peers/{id}` returns the same result when renaming a trusted peer. The `peers` event tells hosts to refresh status. The CLI text list includes update guidance and the last confirmation time when the guidance comes from a cached report. External channels omit `sync_compatibility`. See the [Engine device projection](engine-contract.md#5-配对与设备).
 `unic history action ID KEY [--apply] [--request-id KEY]` separates execution from application.
 `unic dev copy`, `paste`, `history use`, and Action `--apply` require desktop abilities.
 No adapter yields `unavailable`; unsupported capabilities yield `unsupported`; denied access yields `permission_denied`.
 Every command and subcommand accepts `-h`/`--help` locally (exit 0) without requiring profile initialization or acquiring a service.
 CLI success exits 0. Operation failures exit 1. Usage, flag, and unknown-command errors (and invoking `unic` with no command) exit 2.
+See [CLI initialization](local-service-config-contract.md#explicit-cli-migration-initialization) for exit 6, the JSON `reason` on stderr and commands available before setup.
 Submission and Action JSON expose stable codes and independent commit/network/application results.
 
 `unic history export ID --output DIR` executes in the CLI process.
@@ -481,23 +492,16 @@ Action, send, pairing and explicit history-application events come from authorit
 `GET /v1/diagnostics/telemetry` includes analytics health and pending/loss counters, with no identity or credential values.
 `POST /v1/diagnostics/resource-sample` accepts bounded (<= 1 KiB) anonymous resource samples from Desktop roles (`tray`, `gui`, `quick_panel`) using strict flat JSON validation with no unknown or duplicate keys. When metrics upload is disabled, the endpoint discards the sample and returns HTTP `204`. When the service is shutting down, it returns HTTP `503` (`unavailable`). Malformed JSON, unknown/duplicate fields, oversized payloads, or invalid enum/numeric bounds return HTTP `400` (`invalid_argument`).
 `POST /v1/diagnostics/quick-panel-sample` accepts bounded (<= 1 KiB) anonymous Quick Panel latency, action, session, search, and preview samples using the same strict flat JSON validation, HTTP `204` disabled/cli-temporary discard, HTTP `503` shutdown behavior, and HTTP `400` (`invalid_argument`) rejection semantics.
-See the [observability contract](observability-contract.md#10-posthog-product-events).
+See the [observability contract](observability-signals-contract.md#10-posthog-product-events).
 
 ## Offline log archive
 
-`unic dev logs export [--output FILE]` reads the selected profile's retained local logs
-and works when `unicd` is stopped (never starting a temporary service). Default output
-is a UTC-timestamped `unic-diagnostics-*.zip` in the current directory. Success prints
-the absolute path. When an existing `unicd` socket is already running and reachable,
-the CLI may perform a bounded best-effort read-only query to include safe runtime,
-telemetry and log-level summaries in `manifest.json`; otherwise those fields are
-omitted. The command never replaces an existing output, follows a log symlink, or
-includes profile configuration, credentials, database or clipboard history. Archive
-membership, size limits, checksums and live-snapshot semantics follow section 12 of the
-[observability contract](observability-contract.md#12-offline-local-log-export).
-
-Desktop diagnostic export and the CLI command call the same internal Go implementation. Both can export retained logs before CLI initialization and while a migration receipt is pending.
-
+`unic dev logs export [--output FILE]` and Desktop diagnostic export work
+before CLI initialization, while a migration receipt is pending and with
+`unicd` stopped. Neither starts a temporary service. A reachable service can
+provide safe summaries through bounded read-only queries. The CLI prints the
+absolute path on success. See the [offline export contract](observability-contract.md#12-offline-local-log-export)
+for destination rules, archive contents, limits and snapshot consistency.
 
 ## Nearby pairing
 
@@ -516,9 +520,24 @@ Poll only while the sheet is active in `scanning`, `ready`, `duplicate`, `connec
 
 Close the window on exit or before an explicit refresh. Discard late responses from previous windows. Never reopen automatically on expiry.
 
-For a new code or ticket pair, `POST /v1/pending/{id}/approve` also accepts
-`pairing_scope` as [defined by the device contract](device-contract.md#unified-device-pairing).
-Omission retains the old behavior. Do not combine it with a LAN request.
+Interactive `unic pair` offers Nearby after the code options when no backend
+or the LAN backend is selected. Keep the existing default and non-interactive
+behavior. Within a window, never reuse a number for another observation.
+Discard unfinished confirmation input when the displayed LAN request changes.
+Use LAN-only approval and wait for `connected` even after local approval.
+
+## Device approval
+
+For the difference between reading `GET /v1/status` and issuing a ticket
+with `POST /v1/pairing-ticket`, see the [desktop host rules](engine-contract.md#11-桌面宿主).
+
+For a code or ticket pair, send the reviewed `fingerprint`, device `revision`
+and complete pending `bindings` list (each with `id` and `revision`) to
+`POST /v1/pending/{id}/approve`. The [handler](../../app/service/internal/server/server.go)
+rejects malformed or incomplete requests with HTTP 400. A fingerprint or
+revision conflict returns 409. Refresh the device and let the user review it again.
+The optional [pairing scope](device-contract.md#unified-device-pairing) uses
+`pairing_scope`. Omitting it keeps the reviewed paths. Do not combine it with a LAN request.
 
 ## Scoped LAN requests
 

@@ -32,7 +32,22 @@ export interface Navigation {
   dismissed_approval_device_ids?: string[];
   incoming_history_id?: string;
 }
+export interface ReportRow {
+  report_id: string;
+  created_at_ms: number;
+  expires_at_ms: number;
+  deleting: boolean;
+  can_retry: boolean;
+}
+export interface ReportState { records: ReportRow[]; index: number; problem: string }
+export interface ReportPreview { count: number; size: number; partial: boolean; problem: string }
+export interface ReportSession {
+  prepare(): Promise<ReportPreview>;
+  update(action: string, index: number): Promise<ReportState>;
+  close(): Promise<void>;
+}
 export interface UnicEngineRuntime {
+  openReports(active: () => boolean): Promise<ReportSession | null>;
   readonly navigation: Navigation;
   readonly pasteGrantRequired: boolean;
   start(): Promise<void>;
@@ -48,6 +63,7 @@ export interface UnicEngineRuntime {
   folder(id: string): Promise<Folder>;
   updateTags(item: Item, tags: string[]): Promise<Item>;
   openWeb(url: string): Promise<string>;
+  shareDiagnostics(active: () => boolean): Promise<string>;
   share(text: string, media: string[], active: () => boolean): Promise<string>;
   copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean>;
   rename(peer: Device, name: string): Promise<void>;
@@ -153,7 +169,9 @@ export interface Preferences {
 }
 interface LanSettings { enabled: boolean }
 interface RelaySettings { enabled: boolean; max_bytes?: number }
-interface Sync {
+interface TransportPolicy { enabled: boolean; lan_direct: boolean; p2p: boolean }
+export interface Sync {
+  transport_policy?: TransportPolicy;
   introductions?: boolean;
   lan_direct?: LanSettings;
   relay?: RelaySettings;
@@ -229,6 +247,27 @@ export function pending(device: Device): Binding[] {
 
 export function online(device: Device): boolean {
   return (device.bindings ?? []).some((b: Binding) => b.state === 'authorized' && b.connection === 'connected' && b.sync_enabled);
+}
+
+export function peerStatus(peer: Device, sync?: Sync): string {
+  if (peer.trust !== 'trusted') return '待核对';
+  if (!sync) return '状态未知';
+  const policy = sync.transport_policy;
+  const lan = policy?.enabled ? policy.lan_direct : sync.lan_direct?.enabled;
+  const direct = !policy?.enabled || policy.p2p;
+  let status = '无连接';
+  for (const link of peer.bindings ?? []) {
+    if (link.state !== 'authorized') continue;
+    if (!sync.enabled || !link.sync_enabled || !(link.instance_id === 'engine:lan' ? lan : direct)) {
+      if (status === '无连接') status = '已暂停';
+      continue;
+    }
+    if (link.connection === 'connected') return '在线';
+    if (link.connection === 'connecting') status = '连接中';
+    else if (status !== '连接中' && link.connection !== 'disconnected') status = '状态未知';
+    else if (status === '无连接' || status === '已暂停') status = '离线';
+  }
+  return status;
 }
 
 export function offersScope(device: Device): boolean {

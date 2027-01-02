@@ -1,6 +1,13 @@
 ---
 paths:
+  - app/android/src/main/java/Pairing.kt
+  - app/android/src/main/java/PairingNearby.kt
+  - app/android/src/main/java/GuidePairing.kt
+  - app/android/src/main/java/DevicesPage.kt
+  - app/harmonyos/shared/fingerprintCat.ts
   - app/ios/Unic/Devices.swift
+  - app/ios/Host/DeviceConnection.swift
+  - app/desktop/internal/desktopmodel/devices/connection.go
   - app/ios/Unic/DeviceReview.swift
   - app/ios/Unic/PairMethods.swift
   - engine/internal/devices/invite.go
@@ -61,11 +68,6 @@ paths:
   - app/desktop/internal/desktopui/internal/devices/devices.go
   - app/desktop/internal/desktopui/internal/devices/fingerprint_cat.go
   - app/desktop/internal/desktopui/internal/devices/pairing_qr.go
-  - app/expo/src/screens/pairing/pairingUtils.ts
-  - app/expo/src/screens/DevicesScreen.android.tsx
-  - app/expo/src/screens/pairing/fingerprintCat.ts
-  - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
-  - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
   - internal/session/engine.go
   - internal/session/catchup.go
   - internal/store/reconnect_catchup.go
@@ -99,6 +101,16 @@ private addresses and authorization revisions out of public projections.
 - **完整票据**：`ExportPairingTicket` / `JoinByTicket`，文本形式 `unic-pair:…`，不经 rendezvous。内置 `builtin.tailcat` 会话层在初次异步传输启动失败后，`PairingAddress` 与 `Connect` 会在活跃运行期间按需重试 `Transport.Start()` 并重新拉起入站监听，不会因 0 已配对设备时的单次启动失败永久停留在 `unavailable`。桌面入口：`unic device add|addr|list|remove|approve|reject|suggestions|suggest-*`；HTTP `/v1/code`、`/v1/join`、`/v1/pairing-ticket`、`/v1/peers`（含 `PATCH /v1/peers/{id}` 改名与 `DELETE /v1/peers/{id}[?revision=N]` 解绑）、`/v1/pending[/{id}/approve|reject]`、`/v1/candidates[/{id}/pair|ignore]`。
 - **介绍**：全局 `sync.introductions`（默认开）经同步状态下发给后端；Engine 只把设备 `trusted`、关联 `authorized` 且有地址（≤8192 字节）的设备作为 peers 交给后端；`builtin.tailcat` 的 `internal/session` 读取 `SyncState.Introduce`，在认证会话建立、状态变化及每 24 小时把当前担保列表分批发送（每批 ≤64）；接收方使用本机会话 ID/token 调用 `PeerAuthority.Introduce`（外部后端对应 `sync_host.introduce`）。消息与内容共用串行写锁，发送失败关闭会话；关闭介绍开关后停止发送与接收。收到的 `Introduce` 须来自已连接、令牌与信任修订都匹配的会话；ID 须合法、非自身、非介绍方、有地址，名称非法则丢弃名称（仅格式校验）；每次 `introduce` 调用最多 64 个候选；已有设备记录的 ID 跳过。候选保留 7 天（未被重复担保即过期），每介绍方最多 128、总计最多 256。`PairCandidate` 发起一次普通拨号（无 token），之后对方不在线则在 24 小时内按 1→15 分钟退避重试；`IgnoreCandidate` 可忽略/恢复。介绍方被 Unpair 时丢它的担保（`RemoveBinding` 不丢），已建立的设备不受影响。
 
+Renaming a trusted device or clearing its alias increments the device revision.
+Because live sessions include that revision, the device service stops the old
+LAN session, publishes the current peer state and wakes LAN recovery. Reconnection
+uses the existing grants and sync policy. A manual reconnect advances
+the same revision without changing the alias or any grants. Both operations use
+the same session refresh. An offline peer starts a new dial cycle when its
+trust revision changes. If state publication fails, the existing refresh worker
+tries once more using current grants without repeating the device mutation.
+See `TestReconnectDeviceOnlyReplacesSelectedSession` and `TestSendAfterPeerRename`.
+
 ### Independent LAN binding storage
 
 Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. Staging does not schedule a transfer. A cross-network approval alone cannot authorize LAN. Desktop and Mobile
@@ -113,6 +125,11 @@ Closing the LAN connection immediately after pairing or restarting offline
 does not discard the hint. On network recovery the ordinary peer handshake
 establishes the session and records the resolved address. See the
 [offline rendezvous rules](../contracts/sync-backend-contract.md#lan-direct-control-and-data).
+
+Android setup uses the same Nearby window and fingerprint review as the
+Devices tab. Switching to cross-network setup closes the window. Choosing
+a temporary label only selects a peer. Neither the onboarding screen nor
+its completion flag grants trust.
 
 After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. One [foreground window](../../engine/internal/transport/lan/discovery/window.go) owns all eligible interfaces. Each first-contact socket retains its local scan lifetime and deadline so a replacement cannot accept a delayed handshake. The window merges observations by full temporary instance across interfaces and refuses ambiguous labels. Only the selected interface can carry the proof. Its retirement is serialized with the local approval transaction. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
 
@@ -162,7 +179,9 @@ Changing the invitation, opening inline approval or leaving the workspace
 discards the invitation bitmap and its payload.
 The [approval workflow](../../app/desktop/internal/desktopapp/devices/approval.go) checks the displayed identity, revision and review version before building an approval from the private snapshot. The view submits the user's choice. A pending request never admits itself. Service replacement invalidates outstanding device results.
 While an invitation or a join-wait task is open and a request is pending, the desktop shows the approval (name, fingerprint, Accept and Reject) inside that task panel. The user does not return to the device sheet. A successful `Approve` closes the task and selects the new device. Reject closes the task. The device sheet still lists pending requests as a fallback.
-The Desktop, Android and iOS add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
+Android opens [Nearby](../../app/android/src/main/java/PairingNearby.kt) from Devices → Add device on API 34 and later. Each selection belongs to a live observation in the current window. Changing the reviewed request or binding revisions resets the approval controls. A recommendation can start a pairing request only after confirmation.
+
+The Desktop, Android and iOS add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and the mobile hosts use the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). These hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
 
 Inside the desktop invitation panel (`desktopui/internal/devices/devices.go`, `desktopui/internal/devices/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
 When a visible six-digit code expires, `desktopapp/devices` clears the code and its wake deadline. The Devices page clears the QR image before requesting a replacement. If renewal fails, the user can refresh, change pairing channels or reopen the invitation. Ordinary UI updates cannot retry the expired code.
@@ -194,13 +213,25 @@ A handshake that revives a revoked device records it as pending and queues a coa
 
 A device binding reports its current connection state. When the peer-session backend has the data, it also reports a finite transport category, the last measured round-trip time and the last check time. Route and timing fields contain no endpoints or credentials.
 
-On mobile, the Devices screen considers all authorized paths for each trusted
-device. A connected path with sync enabled takes priority over a connecting
-path, then a connected path with sync paused, then an offline path. A device
-without an authorized path has a separate status. The list, detail view and
-sort order use this same rule regardless of path order. The overview counts
-each device once and shows pending approvals first. These display rules do
-not change delivery eligibility.
+The device lists on Desktop, iOS, Android and HarmonyOS count each trusted remote device ID once. They exclude the
+local device, external channels and pending approvals. Only authorized bindings
+contribute. No authorized binding means no path. If global sync, transport
+policy or per-binding switches exclude every authorized binding, the device
+is paused. Among enabled paths, a connected session wins, followed by a
+connecting session. Only explicit disconnection on every enabled path counts
+as offline. Missing connection data otherwise means unknown. A ready Relay
+route alone never counts as a connected session. These rules govern display
+only. The [shared cases](../../app/ios/Tests/device-status.json) exercise both
+binding orders in Swift and Go.
+
+Remote device rows place a dot at the bottom right of the avatar. Green means
+online, blue means connecting and orange marks a request awaiting review.
+Offline, paused, no path and unknown share a neutral dot. A short label below
+the name distinguishes these states without relying on color. The local
+identity has no connection dot. Device details retain the longer descriptions.
+On Desktop and HarmonyOS the category icon sits on the opposite side of the
+list avatar. The overview counts devices independently of the number of paths.
+These display rules leave pairing and delivery eligibility unchanged.
 
 `Engine.RefreshConnections` checks one device or all devices. A capable backend probes existing sessions, closes half-open connections and resets reconnect backoff. Backends without a probe fall back to the existing network-change signal. Connection checks do not grant trust or change binding authorization. See the [service routes](../contracts/local-service-plugins-contract.md#device-connection-refresh).
 

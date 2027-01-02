@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
 
@@ -21,6 +22,7 @@ const SchemaVersion = 1
 
 // Report is the top-level Schema v1 benchmark artifact written to report.json.
 type Report struct {
+	MobileBuild        *mobilebench.Build    `json:"mobile_build,omitempty"`
 	Harness            string                `json:"harness_sha256,omitempty"`
 	InputHash          string                `json:"input_sha256,omitempty"`
 	SchemaVersion      int                   `json:"schema_version"`
@@ -173,6 +175,11 @@ func ReadJSON(path string) (*Report, error) {
 	var r Report
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("parse report %s: %w", path, err)
+	}
+	if r.MobileBuild != nil {
+		if err := requireMobileStatistics(raw); err != nil {
+			return nil, err
+		}
 	}
 	if r.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("report %s has schema_version=%d, want %d", path, r.SchemaVersion, SchemaVersion)

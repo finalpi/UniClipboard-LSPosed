@@ -80,7 +80,7 @@ SHA-256 manifest, it supplies `UNIC_HEADLESS_RACE_BIN` for private copies
 and `UNIC_E2E_BIN` for CLI fixtures. Local runs build from source by default.
 The desktop distribution includes those same binary files plus `unic-desktop`, `unic-helper` and the signed pairing receipt.
 Both archives expose `uniclip` as an alias of `unic`.
-Production Desktop staging copies an accepted exact CLI pair into an application-private directory. Its format constructors and remaining release gates are described in [releases](releases.md#desktop-staging-and-package-definitions).
+Production Desktop staging copies an accepted exact CLI pair into an application-private directory. Its format constructors and remaining release gates are described in [releases](../contracts/release-desktop-contract.md#desktop-staging-and-package-definitions).
 On macOS/Linux, `uniclip` is a relative symbolic link to the sibling `unic` file; tar preserves the link.
 On Windows, `uniclip.cmd` invokes the sibling `unic.exe` and preserves arguments and its exit code without requiring symbolic-link privileges.
 The packaging manifest records the alias separately from executable hashes. Moving an extracted installation keeps the alias valid.
@@ -122,7 +122,15 @@ of this command.
 
 ### Native clipboard observation
 
-After Desktop enables the clipboard over the private socket, the built-in
+Desktop and the Linux or FreeBSD CLI share the daemon's
+clipboard adapter. Unless given `--no-clipboard`, CLI start and restart
+detect local X11 and supported Linux Wayland sessions. SSH and forwarded
+displays are excluded. The CLI sends the service
+identity and display over the private socket. The daemon verifies both
+before opening the adapter. FreeBSD shares the Linux X11 selection code
+and leaves the source application unset. CLI clients never open X11.
+
+After the client enables the clipboard over the private socket, the built-in
 adapter calls the daemon's HTTP handlers in process. This keeps observation
 and lease release independent of socket failures while preserving adapter
 session checks, request limits and cancellation on daemon shutdown.
@@ -349,24 +357,28 @@ initialization. Receipt publication and service acquisition share the profile tr
 lock; acquisition rechecks initialization after waiting. Partial, failure, cancellation
 and dry-run never grant permission. Explicit Desktop imports share this gate; welcome/skip
 does not initialize the CLI. Source identity prevents another source from completing
-a pending import. See the [CLI initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
+a pending import. See [CLI initialization receipts, JSON stderr fields and exit 6](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 Offline import fills unset v2 display name, theme, anonymous usage-event
 preference and tag presentation settings. See the
 [v1 preference contract](../contracts/history-contract.md#v1-preference-preservation).
 
+## Nearby in the pairing wizard
+
+The interactive [pairing wizard](../../app/service/cmd/unic/nearby.go) owns
+one foreground [Nearby window](../contracts/local-service-contract.md#nearby-pairing).
+It polls while accepting input so the other device can initiate. Back, quit
+and refresh close the original window. Only an explicit refresh opens another.
+
 ## Offline CLI operations
 
-`unic dev logs export [--output FILE]` reads retained local log segments and writes
-a private `.zip` diagnostic bundle (`logs/engine/segment-*.jsonl` and `manifest.json`
-with build/platform metadata and per-file SHA-256 digests). It never starts a
-temporary service, creates an Engine, or requires a desktop adapter, and works while
-`unicd` is stopped; when an existing `unicd` socket is already reachable, it performs
-a bounded best-effort read-only query to attach safe runtime/telemetry/log-level
-summaries. Existing destinations and log symlinks are rejected. Live export is an
-on-disk snapshot and does not flush service queues. The archive never includes
-configuration, credentials, databases or history. See section 12 of the
-[observability contract](../contracts/observability-contract.md#12-offline-local-log-export).
+`unic dev logs export [--output FILE]` works before initialization and with
+`unicd` stopped. It starts no service or Engine and requires no desktop adapter.
+The [private ZIP](../contracts/observability-contract.md#12-offline-local-log-export)
+requires retained log segments, may include bounded hang snapshots, and lists
+their checksums in `manifest.json`. A reachable service can add safe summaries
+through a bounded read-only query. Export does not flush queues or include
+configuration, credentials, databases or history.
 
 ## Invariants
 
@@ -382,18 +394,18 @@ configuration, credentials, databases or history. See section 12 of the
 - The CLI does not launch a GUI or silently replace system clipboard reads with history reads.
 - A CLI command stops only a temporary generation whose last lease it released. It never stops a standalone or desktop-owned service.
 - The launcher never unlinks a socket or kills a process it did not create and verify.
-- Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
+- Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, a supported local Linux display session, or a FreeBSD X11 session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
 - The daemon's Wayland adapter polls a persistent data-control connection for regular selection events. It skips payload reads for an unchanged selection and checks the generation before and after capture. This keeps an owner that encodes different bytes on each request from creating repeated history entries for one copy.
 - For image applications the adapter writes a random local marker alongside the image or single image file. It reports the marker to Engine only when read-back confirms it. Clipboard generation checks remain independent. See the [adapter contract](../contracts/local-service-contract.md).
 - The desktop adapter reserves a single read buffer for an incoming PNG when the declared size is above 4 KiB and at most 64 MiB. It reads to the end of the stream even if the size hint is inaccurate and propagates read errors.
 - On Windows, a single PNG of up to 16,777,216 pixels uses the same native bitmap preparation as a conditional retry. The adapter fills the movable DIBV5 handle directly before opening the clipboard. Ordinary writes keep the registered `PNG` format and use the clipboard library for larger or mixed content. After a successful image write the writer tries once to open and close the clipboard so Windows can release local copies. This step reads no data, leaves the clipboard intact and skips a busy clipboard.
 - On Windows, file batches containing UNC paths use native Unicode `CF_HDROP` for the entire batch. The adapter reads these paths with `DragQueryFileW` only for the clipboard generation it wrote. Other generations retain the existing file capture policy. History copy reports local unavailability as a copy failure, without suggesting a sync channel change.
 - Before the bundled macOS service first opens the native clipboard, it requests AppKit’s prohibited activation policy on the main OS thread. That thread then dequeues and dispatches AppKit events so WindowServer can observe responsiveness. The event wait expires after one second to check for service shutdown. Go retains control of shutdown and exit status. A policy failure does not bypass clipboard admission or error handling.
-- macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-contract.md#82-应用流程).
+- macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-clipboard-contract.md#82-应用流程).
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
 - Reconnecting the local desktop adapter establishes a fresh clipboard
   baseline. On a separate paired-device reconnect, the Engine can commit a
-  [catch-up receipt](../contracts/engine-contract.md#clipboard-catch-up-on-reconnect)
+  [catch-up receipt](../contracts/engine-clipboard-contract.md#clipboard-catch-up-on-reconnect)
   to history. The fresh local baseline makes that receipt available for manual use.
 - A lost write result is uncertain and is never automatically retried.
 - Snapshot uploads, session leases and pending commands have fixed limits.
@@ -499,7 +511,7 @@ The shared `config.toml` has a `[desktop]` section. Engine does not consume it.
 An unset `desktop.language` uses the OS language preferences. An explicit supported language overrides them. Language changes apply through normal configuration refresh without a restart. See [desktop languages](overview.md#desktop-languages).
 `mode = "normal"` is the default. A manual no-argument launch always opens or activates the GUI in either mode. `unic-desktop --background` selects the background entry. Normal mode retains the Helper and unicd. Quick Panel starts on copy-triggered prewarm or explicit activation. Lightweight mode retains only unicd. At login, normal mode uses `desktop.start_in_background`. True omits the GUI, while false opens it. Lightweight login startup always keeps only unicd. Fresh or pending setup always opens the GUI first and cannot be bypassed by mode or background entry. `desktop.start_in_background` applies only to normal-mode login startup and never suppresses manual activation. Explicit `--background` always overrides it for that launch.
 
-The tray's Open main window command starts or activates the GUI. Normal GUI close releases its renderer and subscriptions while keeping tray integration. Lightweight GUI close releases the GUI, tray and Quick Panel processes and retains the service. The Update role can keep its window open across either GUI close. In normal mode, the Helper prepares the Quick Panel after a new local copy. A panel request starts it on demand if needed. Dismissing the panel releases its view and windows. The panel exits after 60 seconds of inactivity when it holds no view or clipboard ownership. It owns no adapter or global shortcut. Explicit application Quit closes all Desktop roles, unregisters the shortcut and stops only a tray-owned service. A macOS service already enabled by Desktop keeps the adapter for its own lifetime after ownership transfer or when the tray releases a borrowed service. This includes lightweight login and lightweight GUI close. Ordinary standalone and CLI-temporary launches start without the adapter. Desktop may opt in an existing standalone service without replacing it. A CLI-temporary service cannot opt in.
+The tray's Open main window command starts or activates the GUI. Normal GUI close releases its renderer and subscriptions while keeping tray integration. Lightweight GUI close releases the GUI, tray and Quick Panel processes and retains the service. The Update role can keep its window open across either GUI close. In normal mode, the Helper prepares the Quick Panel after a new local copy. A panel request starts it on demand if needed. Dismissing the panel releases its view and windows. The panel exits after 60 seconds of inactivity when it holds no view or clipboard ownership. It owns no adapter or global shortcut. Explicit application Quit closes all Desktop roles, unregisters the shortcut and stops only a tray-owned service. A macOS service already enabled by Desktop keeps the adapter for its own lifetime after ownership transfer or when the tray releases a borrowed service. This includes lightweight login and lightweight GUI close. Direct unicd and CLI-temporary launches start without the adapter. Desktop may opt in an existing standalone service without replacing it. A CLI-temporary service cannot opt in.
 
 A user-initiated lightweight window close opens a confirmation unless the profile has suppressed it. The confirmation can save the suppression and close the window, or switch back to normal mode and keep the window open. Use **Stop service & quit** in settings or `unic daemon stop` to stop the background service explicitly.
 
@@ -512,6 +524,12 @@ Lightweight GUI close transfers a tray-owned service to standalone ownership wit
 Desktop also releases the owned generation on exit if CLI login startup was enabled while the desktop service was running.
 
 Role ownership uses live kernel locks and private IPC rather than PID files. Unix roles keep owner-only sockets in the profile's private `desktop-runtime` directory. Overlong addresses use the hashed per-user temporary path. The [Desktop runtime](desktop-runtime.md) restores a missing socket while the original lock remains intact. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
+
+After a live Linux package upgrade, the next Desktop launch can replace a
+verified obsolete Helper through its normal shutdown path. A borrowed
+standalone service keeps its lifetime. See [Desktop runtime](desktop-runtime.md)
+for the peer checks. The public Quick Panel command still requires a usable
+service and does not start a replacement Helper.
 
 A GUI or quick-panel crash leaves tray integration active. The next request creates the missing UI role. A tray crash releases its native registrations and closes its owned-service pipe. Existing UI clients reconnect after a later desktop launch recreates the tray. Service recovery renews the adapter session and establishes a fresh clipboard baseline; it never applies disconnected backlog. See the [process design](../exec/desktop-process-design.md) for ownership and failure policy. Native focus, tray clicks and receiving-application paste require separate platform evidence.
 
@@ -530,17 +548,32 @@ Directory source preparation runs in Engine outside clipboard polling. Async loc
 
 ## Installation paths and development isolation
 
-Global `-p`/`--profile NAME` selects `<UserConfigDir>/unic-<name>` (or `unic-development-<name>` for version-`dev` builds) and takes precedence over `UNIC_HOME` and `UNIC_SOCK`. Passing `default` selects the default profile directory.
+Global `-p`/`--profile NAME` selects `<UserConfigDir>/unic-<name>` (or `unic-development-<name>` for development builds) and takes precedence over `UNIC_HOME` and `UNIC_SOCK`. Passing `default` selects the default profile directory.
 Without an explicit `--profile`, `UNIC_HOME` selects the data directory and takes precedence over `UNIC_PROFILE`, portable, and default paths.
 Without `UNIC_HOME` or `UNIC_PROFILE`, a regular `portable.dat` file beside the resolved executable selects its sibling `data/` directory. A marker symlink or directory is rejected.
 All bundled programs use the same portable resolver. `UNIC_SOCK` remains an explicit socket override when `--profile` is not passed; otherwise the socket remains inside the selected data directory and retains native Unix-socket path limits. `unicd` checks that limit before binding and refuses an overlong path with a message naming both remedies, instead of the kernel's bare `bind: invalid argument`.
-Released executables default to the user configuration directory's `unic/`. Version-`dev` executables default to `unic-development/`.
+Only production packagers set `releaseinfo.BuildMode=production` to select `unic/`.
+All other builds use `unic-development/`, even with a numeric version stamp.
+The CLI, service, Desktop and Helper use the same rule. Build a local CLI lock
+with `go run ./tools/package -product cli -development` for a development Desktop
+stage. Staging rejects mixed modes. Production reserves the profile name
+`development` and its `development-` prefix regardless of case. Keep explicit home and socket overrides
+separate when testing both builds.
 Production Desktop staging sets the runtime display name to `Unic`. Windows and Linux explicitly retain the `UniClipboard` mygo login registration key. macOS uses the existing bundle identifier. Raw development builds retain the separate `UniClipboard Development` login registration key.
 These paths are separate from v1 data. Program replacement never imports v1 history or credentials automatically.
 
 ## Configured external sync instances
 
-`unic plugin instance add IMPLEMENTATION INSTANCE` creates a disabled instance of an installed Go sync backend. `unic plugin settings show|save INSTANCE` addresses its separate Schema settings. Enable with `unic plugin enable INSTANCE`, then restart the service. TOML records the implementation reference under `plugins.instances."INSTANCE".implementation`; policies stay under that instance's `.sync`. No plugin is installed or executed merely because a ticket names it.
+`unic plugin instance add IMPLEMENTATION INSTANCE` creates a disabled instance
+of an installed Go sync backend. `unic plugin settings show|save INSTANCE`
+addresses its separate Schema settings. Enable with `unic plugin enable INSTANCE`,
+then restart the service. For an already enabled instance missing required
+values, see [first save and activation](../contracts/desktop-devices-plugins-contract.md#external-sync-instances).
+The [live start and stop routes](../contracts/local-service-plugins-contract.md#marketplace-and-installation-lifecycle)
+apply to eligible installed plugins.
+
+TOML records the implementation reference under `plugins.instances."INSTANCE".implementation`.
+Policies stay under that instance's `.sync`. A ticket naming a plugin cannot install or run it.
 
 `unic device backends` lists implementation identity, runtime identity, transport kind, pairing support and local runtime state. `unic device addr --backend INSTANCE` and `unic device add [CODE|TICKET] --backend INSTANCE` choose local instances explicitly. The receiving instance may have another ID but must use the ticket's implementation. No compatible selection means an explicit error, never Tailcat fallback.
 
@@ -560,7 +593,7 @@ The CLI and daemon reload the same private session under the profile lock.
 An interrupted refresh leaves the old token and pending request ID together.
 Either updated process can [resume the rotation](../contracts/hybrid-relay-contract.md#cloud-session-recovery).
 When multiple installations share a profile,
-[upgrade or roll back all writers together](releases.md#joint-cli-and-desktop-delivery).
+[upgrade or roll back all writers together](../contracts/release-contract.md#independent-cli-and-desktop-delivery).
 Logout requests family revocation without starting another refresh. The
 manager reserves part of the remaining deadline for device cleanup so a
 stalled revocation cannot consume both requests' time budgets.

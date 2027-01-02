@@ -15,6 +15,40 @@ import (
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
 
+func TestWelcomeRequiresExplicitLab(t *testing.T) {
+	t.Setenv("UNIC_IOS_LAB", "")
+	const id = "mobile.ios.welcome-memory"
+	for _, test := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"plan", id}, exitOK},
+		{[]string{"plan", "mobile.ios.home-empty"}, exitOK},
+		{[]string{"plan", "mobile.android.home-empty"}, exitOK},
+		{[]string{"plan", "mobile.android.home-history", "--soak"}, exitUsage},
+		{[]string{"plan", "mobile.ios.sync", "--soak"}, exitOK},
+		{[]string{"plan", "mobile.android.sync", "--soak"}, exitOK},
+		{[]string{"plan", "mobile.android.history-scroll,mobile.ios.history-scroll"}, exitUsage},
+		{[]string{"plan", "mobile.ios.search-typing"}, exitOK},
+		{[]string{"plan", "mobile.ios.home-history", "--soak"}, exitUsage},
+		{[]string{"plan", "mobile.ios.home-history," + id}, exitUsage},
+		{[]string{"run", "mobile.ios.home-history", "--quick"}, exitUnavailable},
+		{[]string{"plan", "mobile"}, exitUsage},
+		{[]string{"plan", id + ",engine.commit"}, exitUsage},
+		{[]string{"doctor", id}, exitUnavailable},
+		{[]string{"run", id, "--quick"}, exitUnavailable},
+		{[]string{"compare", id, "--base", "HEAD"}, exitUnavailable},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := runCLI(t.Context(), append(test.args, "--json"), &stdout, &stderr); code != test.code {
+			t.Fatalf("%v exit %d: %s", test.args, code, stderr.String())
+		}
+	}
+	if recommend("app/ios/Unic/Welcome.swift") != id+",mobile.ios.home-empty,mobile.ios.home-history,mobile.ios.sync,mobile.ios.history-scroll,mobile.ios.tab-and-detail,mobile.ios.settings-subpages,mobile.ios.search-typing" {
+		t.Fatal("missing welcome recommendation")
+	}
+}
+
 func TestCLISeedCorpusOnly(t *testing.T) {
 	outDir := filepath.Join(t.TempDir(), "corpus")
 	var stdout, stderr bytes.Buffer

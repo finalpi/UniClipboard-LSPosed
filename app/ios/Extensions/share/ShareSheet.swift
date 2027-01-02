@@ -91,11 +91,11 @@ struct ShareSheet: View {
     .foregroundStyle(ink)
     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     .interactiveDismissDisabled(model.locked)
-    .onChange(of: model.phase) { next in
+    .onValueChange(of: model.phase) { next in
       confirmStop = false
       if next != .closing { UIAccessibility.post(notification: .announcement, argument: summary) }
     }
-    .onChange(of: model.confirming) { waiting in
+    .onValueChange(of: model.confirming) { waiting in
       if waiting { UIAccessibility.post(notification: .announcement, argument: label("Waiting for receipt")) }
     }
     .alert(label("Stop sending?"), isPresented: $confirmStop) {
@@ -191,7 +191,15 @@ extension ShareSheet {
     let route = switch device.route {
     case .connected: label("Connected")
     case .relay: label("Relay available")
-    case .unknown: label("Paired")
+    case .unknown:
+      switch device.connection {
+      case .connecting: label("Connecting…")
+      case .paused: label("Paused")
+      case .offline: label("Offline")
+      case .unknown: label("Status unknown")
+      case .noPath: label("No connection path")
+      case .online: label("Connected")
+      }
     }
     let status = result?.text ?? (chosen && model.phase == .sending ? label("Preparing…") : route)
     let (tint, badge) = appearance(result, device: device)

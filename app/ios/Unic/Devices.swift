@@ -1,16 +1,17 @@
 import SwiftUI
 
-struct Peer: Identifiable, Decodable {
+struct Peer: Identifiable, Decodable, Equatable {
   let id, trust, fingerprint: String
   let revision: Int64
   let name, reportedName, lanRequestId: String?
   let lanRequestSent, lanRequestRestore: Bool?
   let lanRequestExpiresMs: Int64?
-  struct DeviceInfo: Decodable { let kind: String? }
+  struct DeviceInfo: Decodable, Equatable { let kind: String? }
   let deviceInfo: DeviceInfo?
   let bindings: [BindingInfo]?
-  struct BindingInfo: Decodable {
-    let id, instanceId, state, connection: String
+  struct BindingInfo: Decodable, Equatable {
+    let id, instanceId, state: String
+    let connection: String?
     let revision: Int64
     let syncEnabled: Bool
     let relayRouteReady: Bool?
@@ -19,13 +20,54 @@ struct Peer: Identifiable, Decodable {
   var relayReady: Bool {
     bindings?.contains { $0.state == "authorized" && $0.syncEnabled && $0.relayRouteReady == true } == true
   }
-  var online: Bool {
+  var hasConnectedBinding: Bool {
     bindings?.contains { $0.state == "authorized" && $0.syncEnabled && $0.connection == "connected" } == true
+  }
+
+  func connection(using policy: ConnectionPolicy?) -> DeviceConnection {
+    guard let policy else { return .unknown }
+    var status = DeviceConnection.noPath
+    for binding in bindings ?? [] where binding.state == "authorized" {
+      status.include(enabled: binding.syncEnabled && policy.allows(binding.instanceId), connection: binding.connection)
+    }
+    return status
+  }
+}
+
+extension DeviceConnection {
+  fileprivate var indicatorColor: Color {
+    switch self {
+    case .online: .green
+    case .connecting: .blue
+    default: .secondary
+    }
+  }
+
+  fileprivate var shortTitle: String {
+    switch self {
+    case .connecting: String(localized: "Connecting")
+    case .noPath: String(localized: "No connection")
+    case .unknown: String(localized: "Unknown")
+    default: title
+    }
+  }
+
+  var title: String {
+    switch self {
+    case .online: String(localized: "Online")
+    case .offline: String(localized: "Offline")
+    case .connecting: pair("connecting")
+    case .paused: String(localized: "Paused")
+    case .noPath: pair("noBinding")
+    case .unknown: ux("settingsSync.space.overview.statusUnavailable")
+    }
   }
 }
 
 struct Devices: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var pairing = false
   @State private var review: Peer?
   @State private var scanAfterDismiss = false
@@ -49,7 +91,6 @@ struct Devices: View {
   @State private var refreshing = false
 
   private var pending: [Peer] { state.devices.filter { $0.trust == "pending" || $0.lanRequestId != nil } }
-  private var connected: Int { state.devices.filter { $0.trust == "trusted" && $0.online }.count }
   private struct Overview {
     let title: String
     let message: String
@@ -68,12 +109,22 @@ struct Devices: View {
         title: pair("overviewEmptyTitle"), message: pair("overviewEmptyBody"),
         icon: "laptopcomputer.and.iphone", color: .blue)
     }
-    let offline = state.devices.count - connected
-    let parts = [(connected, "overviewOnline"), (offline, "overviewOffline")].compactMap { count, label in
-      count > 0 ? pair(label, ["count": "\(count)"]) : nil
+    var counts: [DeviceConnection: Int] = [:]
+    for peer in state.devices where peer.trust == "trusted" {
+      counts[peer.connection(using: state.connectionPolicy), default: 0] += 1
+    }
+    let connected = counts[.online, default: 0]
+    let statuses: [DeviceConnection] = [.online, .connecting, .paused, .offline, .noPath, .unknown]
+    let parts = statuses.compactMap { status -> String? in
+      guard let count = counts[status] else { return nil }
+      if status == .online || status == .offline {
+        return pair(status == .online ? "overviewOnline" : "overviewOffline", ["count": "\(count)"])
+      }
+      return "\(status.title) \(count)"
     }
     return Overview(
-      title: pair(connected > 0 ? "overviewReadyTitle" : "overviewOfflineTitle"),
+      title: counts[.unknown] != nil && connected == 0 ? DeviceConnection.unknown.title
+        : pair(connected > 0 ? "overviewReadyTitle" : "overviewOfflineTitle"),
       message: parts.joined(separator: " · "), icon: connected > 0 ? "checkmark" : "laptopcomputer.and.iphone",
       color: connected > 0 ? .green : .blue)
   }
@@ -84,8 +135,11 @@ struct Devices: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
             hero
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.status, "overview"))
+#endif
             peers(pending, title: "pending")
-            peers(state.devices.filter { $0.trust != "pending" && $0.lanRequestId == nil }, title: "trusted")
+            peers(state.devices.filter { $0.trust == "trusted" && $0.lanRequestId == nil }, title: "trusted")
             sectionTitle(pair("thisDevice"))
             Button {
               state.perform { try await state.host.copyLocalText(state.localID) }
@@ -95,8 +149,8 @@ struct Devices: View {
                   .frame(width: 28, height: 25).frame(width: 36, height: 36).accessibilityIdentifier(
                     "devices-local-avatar")
                 VStack(alignment: .leading, spacing: 3) {
-                  Text(state.name).font(.system(size: 17)).lineLimit(1)
-                  Text(pair("deviceID", ["id": state.localID])).font(.system(size: 12, design: .monospaced))
+                  Text(state.name).font(.body).lineLimit(1)
+                  Text(pair("deviceID", ["id": state.localID])).font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
@@ -104,29 +158,48 @@ struct Devices: View {
               }.padding(.horizontal, 16).frame(minHeight: 78).background(
                 Color.card, in: RoundedRectangle(cornerRadius: 26))
             }.buttonStyle(.plain).accessibilityIdentifier("devices-local-identity")
-          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 71).padding(.bottom, 100)
+          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 23).padding(.bottom, 100)
         }.trackDock(shell).refreshable { state.scheduleRefresh() }
-        RootTitle(tab: .devices) {
-          Button {
-            state.scheduleRefresh()
-            refreshing = true
-            Task { try? await Task.sleep(nanoseconds: 600_000_000); refreshing = false }
-          } label: {
-            Glyph("rotate-cw", 18).rotationEffect(.degrees(refreshing ? 360 : 0))
-              .animation(refreshing ? .easeInOut(duration: 0.58) : nil, value: refreshing)
-              .frame(width: 44, height: 44).contentShape(Circle())
-          }.buttonStyle(.plain).floatingGlass().accessibilityLabel(ux("common.action.refresh"))
-            .accessibilityIdentifier("devices-refresh")
+        .safeAreaInset(edge: .top, spacing: 0) {
+          RootTitle(tab: .devices) {
+            Button {
+              state.scheduleRefresh()
+              refreshing = true
+              Task { try? await Task.sleep(nanoseconds: 600_000_000); refreshing = false }
+            } label: {
+              Glyph("rotate-cw", 18).rotationEffect(.degrees(refreshing ? 360 : 0))
+                .animation(refreshing && !reduced ? .easeInOut(duration: 0.58) : nil, value: refreshing)
+                .frame(width: 44, height: 44).contentShape(Circle())
+            }.buttonStyle(.plain).floatingGlass().accessibilityLabel(ux("common.action.refresh"))
+              .accessibilityIdentifier("devices-refresh")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.action, "refresh"))
+#endif
+          }
         }
       }.background(Color.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .pixelCommand("pairing") { pairing = $0 }
+#endif
         .sheet(isPresented: $pairing, onDismiss: {
           if scanAfterDismiss { scanAfterDismiss = false; scan() }
         }, content: {
           PairMethods(onScan: { scanAfterDismiss = true; pairing = false },
                       onFinish: { pairing = false }, onboarding: false)
             .presentationDragIndicator(.visible)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "pairing"))
+#endif
         })
-        .sheet(item: $review) { peer in DeviceReview(peer: peer) }
+        .sheet(item: $review) {
+          peer in DeviceReview(peer: peer)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "device-review"))
+#endif
+        }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .pixelCommand("device-review") { review = $0 ? PixelScenes.peer : nil }
+#endif
     }
   }
 
@@ -135,18 +208,25 @@ struct Devices: View {
       sectionTitle(pair(title))
       VStack(spacing: 0) {
         ForEach(items) { peer in
+          let needsReview = peer.trust == "pending" || peer.lanRequestId != nil
+          let status = peer.connection(using: state.connectionPolicy)
           Button { review = peer } label: {
             HStack(spacing: 12) {
               DeviceCat(features: .init(fingerprint: peer.fingerprint, id: peer.id)).frame(width: 36, height: 36)
+                .overlay(alignment: .bottomTrailing) {
+                  Circle().fill(needsReview ? Color.orange : status.indicatorColor)
+                    .frame(width: 10, height: 10)
+                    .padding(2).background(Color.card, in: Circle())
+                    .offset(x: 3, y: 3).accessibilityHidden(true)
+                }
               VStack(alignment: .leading, spacing: 3) {
-                Text(peer.title).lineLimit(1)
-                Text(
-                  peer.trust == "pending" || peer.lanRequestId != nil
-                    ? "Review" : peer.online ? "Online" : "Offline"
-                )
-                  .foregroundStyle(.secondary).font(.subheadline)
-              }
-              Spacer()
+                Text(peer.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                  .fixedSize(horizontal: false, vertical: true)
+                Text(needsReview ? pair("review") : status.shortTitle)
+                  .font(.subheadline).foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .accessibilityLabel(Text(needsReview ? pair("review") : status.title))
+              }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
               Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }.padding(16).contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityIdentifier("device-\(peer.id)")
@@ -157,20 +237,25 @@ struct Devices: View {
   }
 
   private func sectionTitle(_ text: String) -> some View {
-    Text(text).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+    Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
       .padding(.horizontal, 16).frame(minHeight: 40).padding(.top, 17)
   }
 
   private var hero: some View {
     let summary = overview
-    return HStack(alignment: .top, spacing: 14) {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+      : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+    return layout {
       Image(systemName: summary.icon).font(.system(size: 20)).foregroundStyle(.white)
         .frame(width: 44, height: 44).background(summary.color, in: Circle())
       VStack(alignment: .leading, spacing: 3) {
-        Text(summary.title).font(.system(size: 17, weight: .semibold))
-        Text(summary.message).font(.system(size: 14)).foregroundStyle(.secondary).padding(.trailing, 8).lineLimit(2...8)
+        Text(summary.title).font(.body.weight(.semibold))
+        Text(summary.message).font(.subheadline).foregroundStyle(.secondary).padding(.trailing, 8)
           .fixedSize(horizontal: false, vertical: true)
-        HStack(spacing: 10) { heroButtons }
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 10) { heroButtons }.fixedSize(horizontal: true, vertical: false)
+          VStack(alignment: .leading, spacing: 10) { heroButtons }
+        }
           .fixedSize(horizontal: false, vertical: true).padding(.top, 11)
       }
       Spacer(minLength: 0)
@@ -182,13 +267,13 @@ struct Devices: View {
     Button { pairing = true } label: {
       HStack(spacing: 5) { Image(systemName: "plus").font(.system(size: 14)); Text(pair("addDeviceTitle")) }
         .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 34)
-        .foregroundStyle(Color(uiColor: .systemBackground)).background(Color.ink, in: Capsule())
-    }.buttonStyle(.plain).font(.system(size: 17, weight: .semibold)).accessibilityIdentifier("devices-join")
+        .foregroundStyle(Color(uiColor: .systemBackground)).background(Color.ink, in: Capsule()).controlTarget()
+    }.buttonStyle(.plain).font(.body.weight(.semibold)).accessibilityIdentifier("devices-join")
     Button(action: scan) {
       HStack(spacing: 5) { Image(systemName: "qrcode.viewfinder").font(.system(size: 14)); Text(pair("scanShort")) }
         .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 34)
-        .background(Color(uiColor: .systemFill), in: Capsule())
-    }.buttonStyle(.plain).font(.system(size: 17, weight: .semibold)).accessibilityIdentifier("devices-scan")
+        .background(Color(uiColor: .systemFill), in: Capsule()).controlTarget()
+    }.buttonStyle(.plain).font(.body.weight(.semibold)).accessibilityIdentifier("devices-scan")
   }
 }
 
@@ -225,6 +310,7 @@ extension AppState {
 }
 
 struct NearbyDevices: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   private struct Candidate: Decodable {
     let handle, label: String
   }
@@ -248,22 +334,25 @@ struct NearbyDevices: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Text(pair("nearbySectionHeading")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+      let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+        : AnyLayout(HStackLayout(spacing: 8))
+      row {
+        Text(pair("nearbySectionHeading")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
         if snapshot?.status == "scanning" { ProgressView().controlSize(.small) }
         Spacer(minLength: 0)
         Button { attempt += 1 } label: {
           HStack(spacing: 5) {
-            Text(pair("localLabelChipPrefix")).foregroundStyle(.secondary).font(.system(size: 12))
-            Text(snapshot?.label ?? "—").font(.system(size: 13, weight: .semibold, design: .monospaced))
+            Text(pair("localLabelChipPrefix")).foregroundStyle(.secondary).font(.caption)
+            Text(snapshot?.label ?? "—").font(.system(.footnote, design: .monospaced, weight: .semibold))
               .accessibilityIdentifier("devices-local-temp-label")
             Image(systemName: "arrow.clockwise").font(.system(size: 11))
               .rotationEffect(.degrees(360 * Double(attempt)))
               .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: attempt)
               .frame(width: 21, height: 21).background(Color.card, in: Circle())
-          }.padding(.leading, 10).padding(.trailing, 4).frame(height: 28).background(.quaternary, in: Capsule())
+          }.padding(.leading, 10).padding(.trailing, 4).frame(minHeight: 28)
+            .background(.quaternary, in: Capsule()).controlTarget()
         }.buttonStyle(.plain).accessibilityIdentifier("devices-nearby-refresh")
-      }.frame(height: 28).padding(.horizontal, 16)
+      }.frame(minHeight: 28).padding(.horizontal, 16)
       VStack(alignment: .leading, spacing: 4) {
       if let result = snapshot, !failed {
         if result.status == "review" {
@@ -283,8 +372,8 @@ struct NearbyDevices: View {
                 width: 32, height: 32
               ).background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 3) {
-              Text(pair("nearbyScanning")).font(.system(size: 15, weight: .semibold))
-              Text(pair("nearbyScanningCompactSub")).foregroundStyle(.secondary).font(.system(size: 13))
+              Text(pair("nearbyScanning")).font(.subheadline.weight(.semibold))
+              Text(pair("nearbyScanningCompactSub")).foregroundStyle(.secondary).font(.footnote)
             }
           }
         } else {
@@ -303,12 +392,27 @@ struct NearbyDevices: View {
         .padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
       if let result = snapshot, !result.label.isEmpty {
         Text(pair(result.peers.isEmpty ? "nearbyScanningFooter" : "nearbyReadyFooter", ["label": result.label]))
-          .font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 16)
+          .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
       }
     }
-    .sheet(item: $review) { peer in DeviceReview(peer: peer) }
+    .sheet(item: $review) {
+      peer in DeviceReview(peer: peer)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "nearby-review"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("nearby-review") { review = $0 ? PixelScenes.peer : nil }
+#endif
     .task(id: state.active ? attempt : -1) {
       guard state.active else { snapshot = nil; selected = nil; return }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      if PixelScenes.shared.enabled {
+        snapshot = Window(window: "fixture", label: "Sample", status: "ready", expiresAtMs: 0,
+                          peers: [], peerId: nil)
+        return
+      }
+#endif
       await browse()
     }
   }

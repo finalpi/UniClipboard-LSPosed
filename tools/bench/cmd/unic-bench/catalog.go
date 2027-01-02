@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 	"github.com/uniclipboard/unic/tools/bench/internal/servicebench"
@@ -66,6 +67,12 @@ func checkWork(w *workload, inventory string) {
 		}
 	}
 	switch {
+	case mobilebench.IsMobile(w.ID):
+		if len(w.Missing) == 0 {
+			if err := mobilebench.Check(context.Background(), w.ID); err != nil {
+				w.Missing = append(w.Missing, err.Error())
+			}
+		}
 	case strings.HasPrefix(w.ID, "engine."):
 		w.Missing = append(w.Missing, enginebench.Missing(w.ID, inventory)...)
 	case !strings.HasPrefix(w.ID, "desktop."):
@@ -116,11 +123,21 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		return &exitError{exitUsage, errors.New("native gates require one full fixed pass without profile overrides")}
 	}
 	if cmd == "doctor" || cmd == "run" || cmd == "compare" {
+		baseEnv := "UNIC_IOS_BASE_APP"
+		if mobilebench.Android(work[0].ID) {
+			baseEnv = "UNIC_ANDROID_BASE_APK"
+		}
+		if mobilebench.IsMobile(work[0].ID) && cmd == "compare" && os.Getenv(baseEnv) == "" {
+			work[0].Missing = append(work[0].Missing, "provide "+baseEnv)
+		}
 		if err := requireWork(work, *asJSON, stdout); err != nil {
 			return err
 		}
 	}
 	if cmd == "run" || cmd == "compare" {
+		if mobilebench.IsMobile(work[0].ID) && candidate == "" {
+			candidate = "HEAD"
+		}
 		var budget *report.BudgetFile
 		if budgetPath != "" {
 			budget, err = report.LoadBudget(budgetPath)
@@ -175,6 +192,9 @@ func plan(cmd string, pos []string, inventory, profile string, rounds int) ([]wo
 		work, err = selectWork(pos[0])
 		if err != nil {
 			return nil, &exitError{exitUsage, err}
+		}
+		if slices.ContainsFunc(work, func(w workload) bool { return mobilebench.IsMobile(w.ID) }) && (len(work) != 1 || profile == "soak" && !mobilebench.Sync(work[0].ID)) {
+			return nil, &exitError{exitUsage, errors.New("select one mobile workload, soak requires D5")}
 		}
 		if inventory != "" && !slices.ContainsFunc(work, func(w workload) bool { return w.ID == "sync.devices" }) {
 			return nil, &exitError{exitUsage, errors.New("--inventory requires explicit sync.devices")}

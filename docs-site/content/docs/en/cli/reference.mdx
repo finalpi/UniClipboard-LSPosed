@@ -29,7 +29,7 @@ Each command declares one service requirement:
 |---|---|
 | `local` | Never starts a temporary service; some commands query an already running service |
 | `service` | Reuses a running `unicd`, or starts one temporarily and stops it afterward |
-| `service+clipboard` | Same as above, plus requires the Desktop clipboard adapter |
+| `service+clipboard` | Same as above, plus access to the system clipboard |
 | `offline` | Requires no running service for the target data directory |
 
 ## Shell Completion
@@ -168,7 +168,7 @@ Requirement: `service`; `use` and `action --apply` require `service+clipboard`. 
 | `export` | `export ref --output DIR` | Export user-owned copies without overwriting existing files |
 | `action` | `action ref [KEY] [--apply] [--request-id KEY]` | Run a plugin Action; omit `KEY` to list Actions; `--apply` writes the result to the clipboard |
 
-`use` and `action --apply` require the Desktop clipboard adapter and are unavailable on headless hosts. See [Tags and Actions](../core-features/tags-and-actions) and [Search Syntax](../reference/search-syntax).
+`use` and `action --apply` require system clipboard access and are unavailable on headless hosts. See [Tags and Actions](../core-features/tags-and-actions) and [Search Syntax](../reference/search-syntax).
 
 ## pair
 
@@ -176,9 +176,10 @@ Requirement: `service`; `use` and `action --apply` require `service+clipboard`. 
 unic pair [CODE|TICKET] [--backend INSTANCE] [--no-qr]
 ```
 
-Requirement: `service`. Interactive pairing wizard for generating codes, joining with a code or ticket, and reviewing pending requests.
+Requires `service`. Run `unic pair` in an interactive terminal to open the pairing wizard.
 
-- **Without arguments (interactive terminal)**: prompts to review pending requests first if any exist; otherwise lets you display a 6-digit pairing code with a compact terminal QR code, or enter a code/ticket from another device.
+- **Without arguments**, press Enter to review pending requests or, if there are none, show a 6-digit code and QR code. You can also enter another device’s code or ticket.
+- **Find nearby devices** opens [nearby pairing](./getting-started#find-nearby-devices) on the same LAN. Leave out `--backend` or use `--backend engine:lan` to see this option. Keep standard input and standard error connected to the terminal. In Nearby, `y` approves and `n` declines. Press Enter to confirm.
 - **With `CODE` or `TICKET`**: joins directly using a 6-digit code or `unic-pair:` ticket, then displays an inline 8-group fingerprint verification card (`y` approve, `r` reject, `n` or Enter defer).
 - **`--backend INSTANCE`**: target a specific sync backend instance.
 - **`--no-qr`**: skip rendering the terminal QR code when generating a pairing code.
@@ -219,9 +220,9 @@ Requirement: `service`. Pair an external clipboard channel; see [External Channe
 ## daemon
 
 ```sh
-unic daemon start [--foreground] [--json]
+unic daemon start [--foreground] [--no-clipboard] [--json]
 unic daemon stop [--json]
-unic daemon restart [--json]
+unic daemon restart [--no-clipboard] [--json]
 unic daemon status [--json]
 unic daemon logs [-n LINES] [-f|--follow]
 ```
@@ -235,6 +236,12 @@ Requirement: `local` (`start` and `restart` require an initialized profile). Man
 | `restart` | Restart standalone `unicd` to apply configuration or plugin changes |
 | `status` | Inspect daemon state, PID, uptime, leases, and clipboard capabilities without starting a service |
 | `logs` | Print the tail of `daemon.log` (`-n` / `--lines` defaults to 50; `-f` / `--follow` streams new lines) |
+
+Only FreeBSD and Linux support `--no-clipboard`. By default, `start` (including `--foreground`) and `restart` try to access the local X11 or supported Linux Wayland clipboard. SSH and forwarded displays skip automatic access.
+
+- To skip detection when starting a new service, run `unic daemon start --no-clipboard`.
+- If a standalone service already has clipboard access, use `unic daemon restart --no-clipboard`. In this case, `start --no-clipboard` reports an error and leaves the service running.
+- The option applies to this command only. A later plain `start` or `restart` can enable access again.
 
 ## service
 
@@ -275,6 +282,7 @@ Requirement: `local`. List and inspect local profiles.
 - `path`: prints the active profile's data directory path.
 
 Use the global `-p, --profile NAME` flag (or `UNIC_PROFILE`) to target a named profile.
+Release builds reserve `development` and all names starting with `development-`, regardless of capitalization. Choose another name such as `work`. Run `unic --profile work profile path` to check the directory. Release builds use `unic-work` and development builds use `unic-development-work`.
 
 ## doctor
 

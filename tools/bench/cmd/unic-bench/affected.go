@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 )
 
 type recommendation struct {
@@ -29,6 +31,35 @@ type impact struct {
 }
 
 func recommend(path string) string {
+	if strings.HasPrefix(path, "e2e/ios-sync-latency/lab/") || strings.HasPrefix(path, "e2e/mobile-to-desktop/derp/") || strings.HasPrefix(path, "e2e/mobile/d5/") {
+		return mobilebench.IOSSync + "," + mobilebench.AndroidSync
+	}
+	iosIDs := []string{mobilebench.ID, mobilebench.Empty, mobilebench.History, mobilebench.IOSSync}
+	androidIDs := []string{mobilebench.AndroidEmpty, mobilebench.AndroidHistory, mobilebench.AndroidSync}
+	for _, action := range mobilebench.Actions {
+		iosIDs = append(iosIDs, "mobile.ios."+action)
+		androidIDs = append(androidIDs, "mobile.android."+action)
+	}
+	ios, android := strings.Join(iosIDs, ","), strings.Join(androidIDs, ",")
+	mobile := ios + "," + android
+	if strings.HasPrefix(path, "app/android/") || path == "tools/bench/build-android-home.sh" {
+		return android
+	}
+	if path == "app/mobile/e2e/flows/ios-native-history.mjs" || path == "tools/bench/build-ios-welcome.sh" {
+		return ios
+	}
+	if strings.HasPrefix(path, "bindings/mobile/") {
+		return "service.memory-gate," + mobile
+	}
+	if strings.HasPrefix(path, "app/ios/") || strings.HasPrefix(path, "app/expo/") {
+		return ios
+	}
+	if strings.HasPrefix(path, "app/mobile/e2e/perf/") || strings.HasPrefix(path, "e2e/mobile/") || strings.HasPrefix(path, "tools/bench/internal/mobilebench/") {
+		return mobile
+	}
+	if strings.HasPrefix(path, "app/mobile/e2e/fixtures/perf/") {
+		return strings.TrimPrefix(mobile, "mobile.ios.welcome-memory,")
+	}
 	if file, ok := strings.CutPrefix(path, "app/desktop/internal/desktopui/"); ok {
 		switch {
 		case strings.HasPrefix(file, "internal/browse/"), strings.HasPrefix(file, "internal/wake/"), strings.HasPrefix(file, "internal/opening/"):
@@ -44,7 +75,7 @@ func recommend(path string) string {
 		}
 	}
 	switch {
-	case strings.HasPrefix(path, "internal/sizedread/"), strings.HasPrefix(path, "internal/idleheap/"), strings.HasPrefix(path, "bindings/mobile/"):
+	case strings.HasPrefix(path, "internal/sizedread/"), strings.HasPrefix(path, "internal/idleheap/"):
 		return "service.memory-gate"
 	case strings.HasPrefix(path, "internal/nativeboard/"), strings.HasPrefix(path, "internal/clip"), strings.HasPrefix(path, "internal/relay"), strings.HasPrefix(path, "internal/syncdiag/"):
 		return "service.clipboard-latency,service.memory-gate"
@@ -60,8 +91,12 @@ func recommend(path string) string {
 		return "engine.subscription,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "engine/"):
 		return "engine,service.memory-gate,service.clipboard-latency"
+	case strings.HasPrefix(path, "app/desktop/internal/drophost/"), strings.HasPrefix(path, "app/desktop/internal/dropui/"), strings.HasPrefix(path, "app/desktop/internal/desktopmodel/drop/"):
+		return "desktop.drop"
 	case strings.HasPrefix(path, "app/desktop/internal/quickpanel"), strings.HasPrefix(path, "internal/quickopen/"):
 		return "desktop.quick-panel"
+	case strings.HasPrefix(path, "app/desktop/internal/windowchrome/"), path == "app/desktop/cmd/unic-desktop/roles_panel.go", path == "app/desktop/internal/desktophost/panel.go", path == "app/desktop/internal/helper/roles.go":
+		return "desktop.drop,desktop,desktop.startup,desktop.idle-memory,desktop.helper-memory"
 	case strings.HasPrefix(path, "app/desktop/"):
 		return "desktop,desktop.startup,desktop.idle-memory,desktop.helper-memory"
 	case strings.HasPrefix(path, "internal/preferences/"), strings.HasPrefix(path, "internal/diagnostics/"):
@@ -87,7 +122,7 @@ func recommend(path string) string {
 	case strings.HasPrefix(path, "internal/tcnet/"):
 		return "sync.local,service.memory-gate,service.reconnect"
 	case path == "bench", path == "go.mod", path == "go.sum", strings.HasPrefix(path, "tools/bench/"):
-		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory,service.clipboard-latency"
+		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory,service.clipboard-latency," + mobile
 	case strings.HasPrefix(path, "e2e/real"):
 		return "sync.local"
 	default:

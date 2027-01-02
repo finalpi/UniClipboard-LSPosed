@@ -1,12 +1,14 @@
 package report
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
@@ -24,6 +26,69 @@ type Distribution struct {
 	P50          *float64 `json:"p50,omitempty"`
 	P95          *float64 `json:"p95,omitempty"`
 	P99          *float64 `json:"p99,omitempty"`
+}
+
+const WelcomeMemory = mobilebench.ID
+
+func requireMobileStatistics(raw []byte) error {
+	var wire struct {
+		Scenarios []struct {
+			Metrics map[string]struct {
+				Min    *float64 `json:"min"`
+				Median *float64 `json:"median"`
+				Max    *float64 `json:"max"`
+			} `json:"metrics"`
+		} `json:"scenarios"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	for _, scenario := range wire.Scenarios {
+		for _, metric := range scenario.Metrics {
+			if metric.Min == nil || metric.Median == nil || metric.Max == nil {
+				return errors.New("missing mobile statistics")
+			}
+		}
+	}
+	return nil
+}
+
+func validMobile(rep *Report, sc ScenarioResult) bool {
+	build := rep.MobileBuild
+	if sc.ID != WelcomeMemory {
+		expected := mobilebench.Expected(sc.Dataset)
+		if expected.SHA256 == "" || rep.Fixture != (FixtureInfo{Preset: sc.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}) {
+			return false
+		}
+	}
+	if sc.ID == mobilebench.Empty || sc.ID == mobilebench.History {
+		for _, phase := range []string{"restart", "resume"} {
+			if sc.Metrics[phase+"_interactive_ms"].Median <= sc.Metrics[phase+"_visible_ms"].Median {
+				return false
+			}
+		}
+	}
+	validRounds := rep.Preset == "standard" && sc.Rounds >= 3 || rep.Preset == "quick" && sc.Rounds == 1
+	validRounds = validRounds || mobilebench.Sync(sc.ID) && rep.Preset == "soak" && sc.Rounds == 6
+	bundle := "app.uniclipboard.UniClipboard.dev"
+	if mobilebench.Android(sc.ID) {
+		bundle = "app.uniclipboard.android.dev"
+	}
+	if build == nil || build.Commit != rep.Environment.GitCommit || len(build.Commit) != 40 || len(build.SHA256) != 64 ||
+		build.Configuration != "Release" || build.Bundle != bundle || build.Arch != "arm64" ||
+		rep.Environment.OS != "darwin" || rep.Environment.HostArch != "arm64" || rep.Environment.OSVersion == "" ||
+		sc.Track != mobilebench.Track(sc.ID) || sc.Dataset != mobilebench.Dataset(sc.ID) || len(sc.Metrics) != len(mobilebench.MetricNames(sc.ID)) ||
+		!validRounds {
+		return false
+	}
+	for _, name := range mobilebench.MetricNames(sc.ID) {
+		value := sc.Metrics[name]
+		if value.Count != sc.Rounds || !mobilebench.ValidValue(name, value.Min) || !mobilebench.ValidValue(name, value.Max) ||
+			value.Unit != mobilebench.Unit(name) || value.HigherBetter {
+			return false
+		}
+	}
+	return true
 }
 
 func Pool(rounds [][]sample.Metric) (map[string]Distribution, error) {
@@ -85,6 +150,10 @@ func compatible(a, b *Report) bool {
 	}
 	for i, x := range a.Scenarios {
 		y := b.Scenarios[i]
+		if mobilebench.IsMobile(x.ID) && (!validMobile(a, x) || !validMobile(b, y) || a.Environment.OSVersion != b.Environment.OSVersion ||
+			!strings.HasSuffix(a.RunID, "-base") || b.RunID != strings.TrimSuffix(a.RunID, "-base")+"-candidate") {
+			return false
+		}
 		// Device proofs are intentionally scoped to one paired invocation.
 		if x.ID == "sync.devices" && strings.TrimSuffix(a.RunID, "-base") != strings.TrimSuffix(b.RunID, "-candidate") {
 			return false
@@ -156,6 +225,9 @@ func usesLatencyTail(row MetricDiff, x, y Distribution, b ScenarioBudget) bool {
 }
 
 func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (string, bool) {
+	if mobilebench.IsMobile(row.Scenario) {
+		return "", false
+	}
 	if row.Scenario == ClipboardLatency {
 		return clipboardRule(row.Name, y.Median)
 	}
@@ -185,11 +257,27 @@ func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (
 			}
 			return fmt.Sprintf("P95 increase <= %g ms", t.LatencyDeltaMs), *y.P95-*x.P95 > t.LatencyDeltaMs
 		}
+		// Standard panel runs have only 3 cold and 30 or 60 warm samples.
+		if row.Scenario == "desktop.quick-panel" || row.Scenario == "desktop.drop" {
+			return fmt.Sprintf("median increase <= %g ms", t.LatencyDeltaMs), y.Median > x.Median+t.LatencyDeltaMs
+		}
+	case "pp":
+		if row.Scenario == "desktop.drop" && strings.HasSuffix(row.Name, "/visible_delta_cpu") {
+			return dropIncrease(x.Median, y.Median, t.CPURelPct, 1, y.Unit)
+		}
 	case "%":
 		if x.Median > 0.05 {
 			return fmt.Sprintf("CPU increase <= %g%%", t.CPURelPct), relPct(x.Median, y.Median) > t.CPURelPct
 		}
 	case "bytes":
+		if row.Scenario == "desktop.drop" {
+			switch {
+			case strings.HasSuffix(row.Name, "/visible_delta_bytes"):
+				return dropIncrease(x.Median, y.Median, t.MemoryRelPct, 4<<20, y.Unit)
+			case strings.HasSuffix(row.Name, "/retained_bytes"):
+				return dropIncrease(x.Median, y.Median, 0, 4<<20, y.Unit)
+			}
+		}
 		if strings.Contains(row.Name, "footprint") || strings.Contains(row.Name, "private_working_set") {
 			if x.Median > 0 {
 				return fmt.Sprintf("memory increase <= %g%%", t.MemoryRelPct), relPct(x.Median, y.Median) > t.MemoryRelPct
@@ -200,6 +288,14 @@ func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (
 		return fmt.Sprintf("median <= %g %s", limit, y.Unit), false
 	}
 	return "", false
+}
+
+// Standby subtraction can produce negative deltas. Keep the signed samples,
+// but do not let a negative baseline tighten the next run's ceiling.
+func dropIncrease(base, candidate, pct, floor float64, unit string) (string, bool) {
+	baseline := max(0, base)
+	limit := baseline + max(floor, baseline*pct/100)
+	return fmt.Sprintf("median <= %g %s", limit, unit), candidate > limit
 }
 
 func nativeLimit(row MetricDiff, b ScenarioBudget) float64 {

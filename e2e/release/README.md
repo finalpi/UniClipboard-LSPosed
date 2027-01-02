@@ -2,6 +2,8 @@
 
 Failure inventory recorded before implementation:
 
+- Production profile names alias development data on case-insensitive volumes. Reject both `Development` and `Development-work` through installed CLI launchers.
+- A CLI-only platform leaks into Desktop packaging or misses npm registration.
 - Version, build number, source or required target identities disagree.
 - A clean Windows-style Git checkout changes release metadata bytes and causes cross-platform assembly to reject the candidate.
 - Package assembly selects a different executable or loses the uniclip alias.
@@ -27,6 +29,12 @@ Failure inventory recorded before implementation:
 
 Acceptance uses the real Go packager, production CLI/service, npm pack/install and a disposable HTTP npm registry fixture. It emits a sanitized replayable source/command/assertion manifest.
 No unit tests are added. GUI, production npm/OIDC, signing and Store operations remain separate.
+
+Run `python3 -B e2e/release/run.py` for CLI packaging and the loopback registry.
+Run `python3 -B e2e/release/joint_acceptance.py` for Desktop planning and promotion.
+The latter retains the historical tag namespace for published Desktop builds.
+Run `python3 -B e2e/packaging/product_dispatch.py` for downstream product routing.
+FreeBSD target jobs run `release.py smoke` in the matching guest before assembly.
 
 ## Release source selection
 
@@ -72,7 +80,8 @@ checks the final bundle manifest and rejects APK installation permission. It exe
 and joint mobile dispatch scripts for both channels, checks the publication
 conditions and runs the Play upload shell with a local Fastlane stand-in.
 It checks one internal upload followed by closed Alpha promotion of the same
-version code and rejects a missing version code. No live Play credentials
+version code with en-US and zh-CN notes. It rejects a missing version code or
+missing translation before promotion. No live Play credentials
 are required. The delivery test uses fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
 the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
 native libraries and conflicting candidates, and verifies promotion and

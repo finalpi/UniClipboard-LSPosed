@@ -20,6 +20,17 @@ Search pages contain only explicit bounded previews, not image bytes, host refer
 New search revisions serialize as decimal strings. Counts are JSON numbers in request order.
 Exact semantics and errors are in the [history search contract](history-search-contract.md).
 
+### Desktop Drop
+
+`desktop.drop.enabled` defaults to true. `disable_shake` and `disable_hold`
+default to false and independently suppress their triggers. The optional
+`shake_strength` is `light`, `medium` (default), or `strong`. It changes the
+required travel distance and is preserved while shaking is disabled. With both
+suppressed, Settings can still open Drop when enabled. The saved `key`
+(`alt`, `ctrl`, or `shift`, default `alt`) and `hold_ms` (500, 750, 1000,
+or 1500, default 500) remain valid and unchanged while hidden. Unsupported
+sessions preserve these preferences.
+
 ### Desktop shortcut preferences
 
 The revision-checked configuration accepts `desktop.shortcuts`, a mapping
@@ -89,6 +100,8 @@ idle window or keeps its process-level runtime warm. The setting does not
 retain hidden windows, history payloads, preview caches, captured target
 identity or temporary clipboard state.
 
+<a id="download-proxy"></a>
+
 ## Network proxy
 
 The revision-checked `/v1/config` accepts `desktop.download_proxy` as one
@@ -123,15 +136,6 @@ The setting covers [plugin downloads](local-service-plugins-contract.md#marketpl
 [Desktop diagnostic reports](observability-contract.md#desktop-support-reports).
 Pairing, sync, LAN Direct, Relay, telemetry, plugin execution and external
 package managers remain independent. No proxy value is added to a pairing or sync message.
-
-## Desktop Drop
-
-`desktop.drop` is independent of Quick Panel shortcuts. Its TOML and JSON
-fields are `enabled` (default true), `key` (one of `alt`, `shift`, `ctrl`,
-default `alt`) and `hold_ms` (500, 750, 1000 or 1500, default 500).
-An unsupported session preserves the preference and disables the controls.
-The effective platforms are Windows, macOS and Linux X11. Wayland displays
-an unavailable notice. See [Drop](desktop-quick-panel-contract.md#drop).
 
 ## Desktop language configuration
 

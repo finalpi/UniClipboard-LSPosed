@@ -16,7 +16,8 @@ final class KeyboardViewController: UIInputViewController {
   var itemsByID: [String: KeyboardClipItem] = [:]
   var selectedFilter: KeyboardCategoryFilter = .all
   var loadState: LoadState = .empty
-  var syncIndicator: KeyboardRailView.SyncIndicatorState = .idle
+  var syncIndicator: KeyboardEngineSession.ConnectionState = .idle
+  var refreshingDevices = false
   var actedItemID: String?
   var undoStack = KeyboardUndo()
   var isEditingDocument = false
@@ -44,6 +45,7 @@ final class KeyboardViewController: UIInputViewController {
   let toastLabel = UILabel()
 
   var heightConstraint: NSLayoutConstraint?
+  var textLoad: Task<Void, Never>?
   var toastTask: Task<Void, Never>?
   var actedClearTask: Task<Void, Never>?
   let lightImpact = UIImpactFeedbackGenerator(style: .light)
@@ -145,7 +147,9 @@ final class KeyboardViewController: UIInputViewController {
       selectedFilter = .all
       collectionView.setCollectionViewLayout(makeLayout(for: .all), animated: false)
     }
-    reloadFromStore(showToastOnRefresh: false)
+    syncIndicator = .idle
+    refreshingDevices = false
+    reloadFromStore()
     updateKeyboardLayout()
     renderChrome()
   }
@@ -187,11 +191,13 @@ final class KeyboardViewController: UIInputViewController {
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
+    textLoad?.cancel()
     validateUndo()
   }
 
   override func selectionDidChange(_ textInput: (any UITextInput)?) {
     super.selectionDidChange(textInput)
+    textLoad?.cancel()
     validateUndo()
   }
 

@@ -2,12 +2,21 @@ import UIKit
 import UnicCore
 
 extension EngineHost {
-  private func derivedClipboardImage(_ eng: MobileEngine, ticketJSON: String) throws -> IOSClipboard.Content? {
+  private func derivedClipboardImage(
+    _ eng: MobileEngine, ticketJSON: String, onLease: ((String) -> Void)? = nil
+  ) throws -> IOSClipboard.Content? {
     let cache = URL(fileURLWithPath: try cacheDirectoryPath(), isDirectory: true)
     let dest = cache.appendingPathComponent("apply-\(UUID().uuidString).png")
     defer { try? FileManager.default.removeItem(at: dest) }
-    try eng.deriveClipboardPNG(ticketJSON, destPath: dest.path)
-    return IOSClipboard.Content.receivedImage(try Data(contentsOf: dest), mime: "image/png")
+    if let onLease {
+      let raw = try callGoString { eng.prepareFileImage(ticketJSON, destPath: dest.path, error: $0) }
+      guard let lease = try object(raw)["lease_id"] as? String else { throw NativeFailure.malformed }
+      onLease(lease)
+    } else {
+      try eng.deriveClipboardPNG(ticketJSON, destPath: dest.path)
+    }
+    let data = try Data(contentsOf: dest, options: .mappedIfSafe)
+    return IOSClipboard.Content.receivedImage(data, mime: "image/png")
   }
 
   func applyReceivedToClipboard(_ receiptID: String, automatic: Bool) throws -> String {
@@ -117,8 +126,7 @@ extension EngineHost {
     }),
               let partID = text["id"] as? String {
       let textJSON = try callGoString { eng.readLeasedText(leaseID, partID: partID, maxBytes: 4_194_304, error: $0) }
-      let preview = try JSONSerialization.jsonObject(with: Data(textJSON.utf8)) as? [String: Any]
-      payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      payload = try IOSClipboard.Content.completeText(textJSON)
     } else {
       payload = nil
     }
@@ -135,10 +143,16 @@ extension EngineHost {
           "[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard changed before copy\"}")
       }
       try self.clipboardObservation.begin(eng)
-      let ticketJSON = try callGoString {
-        eng.beginApplyHistory(
-          historyID, expectedEpoch: self.clipboardObservation.epoch,
-          expectedSequence: String(self.clipboardObservation.sequence), userRestore: true, error: $0
+      let itemJSON = try callGoString { eng.getHistoryItem(historyID, error: $0) }
+      let item = try decode(Clip.self, itemJSON)
+      let epoch = self.clipboardObservation.epoch
+      let sequence = String(self.clipboardObservation.sequence)
+      let ticketJSON = try callGoString { error in
+        if item.displayKind == .file {
+          return eng.beginCopyFileImage(historyID, expectedEpoch: epoch, expectedSequence: sequence, error: error)
+        }
+        return eng.beginApplyHistory(
+          historyID, expectedEpoch: epoch, expectedSequence: sequence, userRestore: true, error: error
         )
       }
       guard let ticket = try JSONSerialization.jsonObject(with: Data(ticketJSON.utf8)) as? [String: Any],
@@ -155,7 +169,14 @@ extension EngineHost {
         try? eng.releaseContent(leaseID)
       }
 
-      let payload = try historyPayload(eng, historyID: historyID, ticket: ticket, json: ticketJSON)
+      var pngLease: String?
+      defer { if let pngLease { try? eng.releaseContent(pngLease) } }
+      let payload: IOSClipboard.Content?
+      if item.displayKind == .file {
+        payload = try derivedClipboardImage(eng, ticketJSON: ticketJSON) { pngLease = $0 }
+      } else {
+        payload = try historyPayload(eng, item: item, ticket: ticket, json: ticketJSON)
+      }
       guard let payload else {
         IOSClipboardObservation.endApply(eng, token: token, errorCode: "unsupported", outcome: "failed")
         reported = true
@@ -164,7 +185,7 @@ extension EngineHost {
       }
 
       let applied = try self.applyClipboardContent(
-        eng, token: token, content: payload, expectedVersion: expectedVersion)
+        eng, token: token, content: payload, expectedVersion: expectedVersion, pngLease: pngLease)
       reported = true
       guard applied else {
         throw UnicModuleException(
@@ -179,18 +200,15 @@ extension EngineHost {
   }
 
   private func historyPayload(
-    _ eng: MobileEngine, historyID: String, ticket: [String: Any], json ticketJSON: String
+    _ eng: MobileEngine, item: Clip, ticket: [String: Any], json ticketJSON: String
   ) throws -> IOSClipboard.Content? {
-    let itemJSON = try callGoString { eng.getHistoryItem(historyID, error: $0) }
-    let item = try JSONSerialization.jsonObject(with: Data(itemJSON.utf8)) as? [String: Any]
+    let historyID = item.id
+    guard item.canCopy else { return nil }
     let payload: IOSClipboard.Content?
     if ticket["derive_png"] as? Bool == true {
       payload = try derivedClipboardImage(eng, ticketJSON: ticketJSON)
-    } else if item?["kind"] as? String == "image" {
-      let parts = item?["parts"] as? [[String: Any]]
-      let firstImageMIME =
-        parts?.first(where: { (($0["mime"] as? String)?.hasPrefix("image/") == true) })?["mime"] as? String
-      if firstImageMIME == "image/png" {
+    } else if item.kind == "image" {
+      if item.parts?.first(where: { $0.mime?.hasPrefix("image/") == true })?.mime == "image/png" {
         let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
         let dest = cacheDir.appendingPathComponent("apply-\(UUID().uuidString).img")
         defer { try? FileManager.default.removeItem(at: dest) }
@@ -203,8 +221,7 @@ extension EngineHost {
       }
     } else {
       let previewJSON = try callGoString { eng.readHistoryFullText(historyID, maxBytes: 4_194_304, error: $0) }
-      let preview = try JSONSerialization.jsonObject(with: Data(previewJSON.utf8)) as? [String: Any]
-      payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      payload = try IOSClipboard.Content.completeText(previewJSON)
     }
     return payload
   }

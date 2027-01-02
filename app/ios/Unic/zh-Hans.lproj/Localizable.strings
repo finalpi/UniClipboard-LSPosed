@@ -90,6 +90,9 @@
 "Off" = "已关闭";
 "Offline" = "离线";
 "Online" = "在线";
+"Connecting" = "连接中";
+"No connection" = "无连接";
+"Unknown" = "状态未知";
 "Open Settings" = "打开设置";
 "Open Shortcuts" = "打开快捷指令";
 "Pairing code" = "配对码";
@@ -101,7 +104,7 @@
 "Place the QR code inside the frame" = "将二维码放入框内";
 "Port" = "端口";
 "Port unavailable" = "端口不可用";
-"Preview truncated" = "仅显示部分内容";
+"Preview truncated" = "仅显示部分内容，以下字数和行数仅统计预览部分。";
 "Privacy policy" = "隐私政策";
 "Read clipboard" = "读取剪贴板";
 "Receipt unconfirmed" = "尚未确认接收";
@@ -155,3 +158,4 @@
 "Use + to add text, a photo or a file." = "轻点“+”添加文本、照片或文件。";
 "Waiting for approval" = "等待批准";
 "Waiting for receipt" = "等待接收";
+"Select one item to copy or send." = "复制或发送时，请只选择一项。";

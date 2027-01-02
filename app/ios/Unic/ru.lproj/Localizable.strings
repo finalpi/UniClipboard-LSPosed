@@ -90,6 +90,9 @@
 "Off" = "Отключено";
 "Offline" = "Не в сети";
 "Online" = "В сети";
+"Connecting" = "Подключение";
+"No connection" = "Нет подключения";
+"Unknown" = "Неизвестно";
 "Open Settings" = "Открыть настройки";
 "Open Shortcuts" = "Открыть Команды";
 "Pairing code" = "Код сопряжения";
@@ -101,7 +104,7 @@
 "Place the QR code inside the frame" = "Поместите QR-код в рамку";
 "Port" = "Порт";
 "Port unavailable" = "Порт недоступен";
-"Preview truncated" = "Предпросмотр сокращён";
+"Preview truncated" = "Показана только часть текста. Подсчёт относится к этому фрагменту.";
 "Privacy policy" = "Политика конфиденциальности";
 "Read clipboard" = "Прочитать буфер";
 "Receipt unconfirmed" = "Получение не подтверждено";
@@ -155,3 +158,4 @@
 "Use + to add text, a photo or a file." = "Нажмите +, чтобы добавить текст, фото или файл.";
 "Waiting for approval" = "Ожидание подтверждения";
 "Waiting for receipt" = "Ожидание получения";
+"Select one item to copy or send." = "Для копирования или отправки выберите один элемент.";

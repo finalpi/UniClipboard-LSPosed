@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Download and install the Unic desktop app, mobile app (iOS & Android), and CLI on Windows, macOS, Linux, iOS, and Android.
+description: Install Unic on Windows, macOS, Linux, iOS, and Android, or use the CLI on FreeBSD.
 ---
 
 ## Download Desktop App
@@ -33,6 +33,8 @@ Download the installer for your platform from [uniclipboard.app/download](https:
   </Tab>
   <Tab value="Linux">
     Install the package for your distribution (x64 or ARM64). Launch Unic from your application menu—the launcher starts the matching Helper automatically.
+
+    If your package manager updates Unic while it’s running, open Unic again from the application menu. Unic restarts the old Helper after verifying that it belongs to your profile. On older kernels that lack `SO_PEERPIDFD`, you may need to quit Unic from the tray first. If you can’t reach the tray, sign out and back in. If you run `unicd` separately, restart it yourself to use the new version.
 
     - **Debian / Ubuntu** (Ubuntu 24.04 LTS+ or Debian with GTK 4.14+):
 
@@ -79,7 +81,7 @@ The desktop package bundles private copies of `unic` and `unicd` and does not ov
     After installing, see the [Mobile Guide](../core-features/mobile#ios-highlights) to set up clipboard paste permissions and the Unic keyboard.
   </Tab>
   <Tab value="Android">
-    Requires Android 11 (API 30) or newer.
+    Requires Android 10 (API 29) or newer.
 
     Download the **stable APK** for your device from the [download page](https://uniclipboard.app/download) or [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 
@@ -87,11 +89,15 @@ The desktop package bundles private copies of `unic` and `unicd` and does not ov
     - For 32-bit ARM devices, choose `armeabi-v7a`.
     - For 64-bit x86 devices, choose `x86_64`.
 
-    If you’ve joined **Google Play testing**, sign in to Google Play with your test account to install and update Unic on a 64-bit ARM or 64-bit x86 device. The Google Play version can’t update itself by downloading an APK.
+    On a 64-bit ARM or 64-bit x86 device, you can [apply to test Unic on Google Play](https://docs.google.com/forms/d/e/1FAIpQLSfGJFrCWhScYAKbWqHHNG3_D6HvCf3Nf96vrYI5odf_7mdjKg/viewform). Enter the email address you use for Google Play. Submitting the form doesn’t enroll you automatically.
+
+    Once you’ve joined, sign in to Google Play with your test account to install and update Unic. The Google Play version can’t update itself by downloading an APK.
 
     Unic submits both `stable` and `alpha` releases to internal testing first, then submits the same version to closed Alpha testing. A public Google Play release requires a separate step.
 
-    After installation, see the Mobile Guide to [update Unic based on where you installed it](../core-features/mobile#in-app-updates--f-droid) and [set up background sync and clipboard access](../core-features/mobile#android-highlights).
+    Once a closed Alpha update is available to you, open Unic in Google Play and look under **What’s new** for a summary of changes.
+
+    After installation, follow the [first-time setup guide](../core-features/mobile#first-time-setup) to choose whether to share data and pair a device. Learn how to [update Unic based on where you installed it](../core-features/mobile#in-app-updates--f-droid) and [set up background sync and clipboard access](../core-features/mobile#android-highlights).
   </Tab>
 </Tabs>
 
@@ -103,6 +109,7 @@ The separate **Unic Demo** app uses sample data to preview the interface. It doe
 
 If you only need Unic in a terminal, on a server, or over SSH, install `unic` and the background service `unicd` separately (the archive also includes `uniclip` as an alias for `unic`):
 
+- **FreeBSD x64 and ARM64** support the CLI only. See [CLI installation](../cli/installation) to check which npm channel includes your platform or to build from source.
 - **npm** (automatically installs the native binary for your platform):
 
   ```sh

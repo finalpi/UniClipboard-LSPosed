@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Serialize bitmap decoding outside the main and Engine queues. A fast scroll
 // can enqueue several large originals before the first card finishes drawing.
@@ -18,6 +19,7 @@ actor HistoryImageDecoder {
             [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
     let index = CGImageSourceGetPrimaryImageIndex(source)
     guard !sourceFile.temporary || CGImageSourceGetStatus(source) == .statusComplete else { return nil }
+    var copyable = false
     var edge = width
     if let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
        let sourceWidth = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -30,6 +32,15 @@ actor HistoryImageDecoder {
       let ratio = min(2, Double(originalEdge) / Double(targetAxis))
       edge = min(originalEdge, Int(ceil(Double(width) * ratio)))
       if sourceFile.temporary {
+        // Match internal/imagepreview source limits without disabling large previews.
+        if originalEdge <= 8192, sourceWidth <= 20_000_000 / sourceHeight,
+           let type = CGImageSourceGetType(source) as String?,
+           let mime = UTType(type)?.preferredMIMEType {
+          // TIFFConfig rejects high-depth TIFF even when Image I/O can render it.
+          let depth = properties[kCGImagePropertyDepth] as? Int
+          copyable = IOSClipboardFormats.images.contains(mime) &&
+            (mime != "image/tiff" || depth.map { $0 <= 8 } == true)
+        }
         // Bound file preview bitmaps even for extreme zoom factors.
         let aspect = Double(originalEdge) / Double(min(sourceWidth, sourceHeight))
         edge = min(edge, Int((16_000_000 * aspect).squareRoot()))
@@ -54,6 +65,7 @@ actor HistoryImageDecoder {
     guard !Task.isCancelled,
           let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
     else { return nil }
+    if target == .card || target == .detail { sourceFile.recordDecodedFile(copyable: copyable) }
     return UIImage(cgImage: image)
   }
 
@@ -92,6 +104,7 @@ struct ImageDetail: View {
   @Environment(\.displayScale) private var scale
   @State private var preview: UIImage?
   @State private var fullScreen = false
+  @State private var renderedWidth = 0
 
   var body: some View {
     Group {
@@ -99,6 +112,9 @@ struct ImageDetail: View {
         Button { fullScreen = true } label: {
           Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 20))
         }.buttonStyle(.plain).accessibilityIdentifier("detail-image").accessibilityLabel("Image")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.image, "preview"))
+#endif
       } else if unavailable {
         FileDetailCard(clip: clip)
       } else {
@@ -109,31 +125,42 @@ struct ImageDetail: View {
     .background {
       GeometryReader { geo in
         let pixels = Int(ceil(geo.size.width * scale))
-        Color.clear.task(id: pixels) {
-          guard pixels > 0 else { return }
+        Color.clear.task(id: state.active ? pixels : 0) {
+          guard state.active, pixels > 0 else { source = nil; return }
+          guard source == nil || renderedWidth != pixels else { return }
+          historyEvent("detailImage")
           let candidate: HistoryPreview?
           if let source {
             candidate = source
           } else {
-            candidate = try? await HistoryPreview.load(clip, host: state.host)
+            candidate = try? await HistoryPreview.load(clip, state: state)
           }
           let image = await candidate?.thumbnail(width: pixels, target: .detail)
           guard !Task.isCancelled else { return }
           unavailable = image == nil
+          renderedWidth = pixels
           source = unavailable ? nil : candidate
           preview = image
         }
       }
     }
-    .fullScreenCover(isPresented: $fullScreen) {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("zoom") { fullScreen = $0 && source != nil }
+#endif
+    .fullScreenCover(isPresented: $fullScreen, onDismiss: { historyEvent("zoomDismissed") }, content: {
       ZStack(alignment: .topTrailing) {
-        if let source { ZoomView(source: source, preview: preview).ignoresSafeArea() }
+        if let source {
+          ZoomView(source: source, preview: preview).ignoresSafeArea()
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "zoom"))
+#endif
+        }
         Button { fullScreen = false } label: {
-          Glyph("x", 22).frame(width: 44, height: 44).floatingGlass()
-        }.accessibilityLabel("Close").padding()
+          Glyph("x", 22).controlTarget().floatingGlass()
+        }.accessibilityLabel("Close").accessibilityIdentifier("history-zoom-close").padding()
       }.background(.black).preferredColorScheme(.dark)
         .accessibilityAction(.escape) { fullScreen = false }
-    }
+    })
   }
 }
 
@@ -142,6 +169,9 @@ private struct ZoomView: UIViewRepresentable {
   let preview: UIImage?
   func makeUIView(context: Context) -> ImageScroll {
     let view = ImageScroll()
+    view.picture.isAccessibilityElement = true
+    view.picture.accessibilityLabel = String(localized: "Image")
+    view.picture.accessibilityIdentifier = "history-zoom-image"
     view.source = source
     view.picture.image = preview
     view.addSubview(view.picture)
@@ -193,7 +223,9 @@ private struct ZoomView: UIViewRepresentable {
       let edge = max(current.width, current.height)
       decode = Task { [weak self] in
         let image = await source.thumbnail(width: width, target: .zoom(displayedEdge: edge))
-        if !Task.isCancelled, let image { self?.picture.image = image }
+        guard !Task.isCancelled, let self, let image else { return }
+        picture.image = image
+        if let bitmap = image.cgImage, max(bitmap.width, bitmap.height) > edge { historyEvent("zoomUpgrade") }
       }
     }
 
@@ -268,7 +300,7 @@ struct SaveAction: View {
       }
     } label: {
       Image(systemName: saved ? "checkmark" : "square.and.arrow.down")
-        .font(.system(size: 20)).frame(width: 44, height: 44)
+        .font(.system(size: 20)).controlTarget()
     }.disabled(busy).accessibilityLabel(ux(photos ? "history.menu.saveImage" : "history.menu.saveFile"))
       .accessibilityIdentifier(photos ? "detail-quick-saveImage" : "detail-quick-saveFile")
       .task(id: saved) {

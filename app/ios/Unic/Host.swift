@@ -35,8 +35,15 @@ final class AppState: ObservableObject {
   enum Stage { case loading, welcome, migration, main, unavailable }
   let host = EngineHost()
   let transfers = Transfers()
+  private(set) lazy var previews = HistoryPreview.Cache(host)
+
+  func invalidatePreviews() {
+    previews = HistoryPreview.Cache(host)
+  }
+
+  var cloudRequest: UInt64 = 0
   @Published var cloudAccount: CloudAccount? {
-    didSet { if oldValue != cloudAccount { relayQuota = nil } }
+    didSet { if oldValue != cloudAccount, relayQuota != nil { relayQuota = nil } }
   }
   @Published var relayQuota: RelayQuota?
   @Published var stage = Stage.loading
@@ -44,6 +51,7 @@ final class AppState: ObservableObject {
   @Published var issue: String?
   @Published private(set) var active = false
   @Published private(set) var devices = [Peer]()
+  @Published private(set) var connectionPolicy: ConnectionPolicy?
   @Published private(set) var name = ""
   @Published private(set) var runtime = ""
   @Published private(set) var localID = ""
@@ -53,19 +61,24 @@ final class AppState: ObservableObject {
   @Published private(set) var sync = [String: Bool]()
   @Published private(set) var telemetry = false
   @Published private(set) var historyVersion = 0
+  @Published private(set) var pendingPhotos = [UUID]()
+  private var committedPhotos = [UUID: String]()
   @Published var incoming: Clip?
   private var scanNeeded = true
   @Published var hint: Int?
   @Published var received = [Receipt]()
-  @Published var query = ""
-  @Published var clips = [Clip]()
   @Published var capture = false
   @Published var apply = false
   private var applied = Set<String>()
   private var ready = false
   private var instance: String?
   private var revision: String?
-  private var generation = 0
+  private(set) var generation = 0 {
+    didSet {
+      if !pendingPhotos.isEmpty { pendingPhotos.removeAll() }
+      committedPhotos.removeAll()
+    }
+  }
   private var refreshTask: Task<Void, Never>?
   private var pendingRefresh = false
   private var booting = false
@@ -93,13 +106,16 @@ final class AppState: ObservableObject {
       Task { await boot() }
     } else if ready {
       UnicStartup.resumeFocusedHome()
+      transfers.observe(self)
       scheduleRefresh()
     }
   }
 
   func suspend() {
     guard active else { return }
+    connectionPolicy = nil
     active = false
+    previews = HistoryPreview.Cache(host, keepingDecodedFrom: previews)
     generation += 1
     refreshTask?.cancel()
     refreshTask = nil
@@ -121,6 +137,7 @@ final class AppState: ObservableObject {
   func importBackup() async {
     guard stage == .main else { return }
     transfers.reset()
+    invalidatePreviews()
     ready = false
     generation += 1
     refreshTask?.cancel()
@@ -174,6 +191,8 @@ final class AppState: ObservableObject {
   private func event(_ name: String, _ body: Fields) {
     guard ready, active else { return }
     if name == "onIncomingShare" { scanNeeded = true }
+    if name == "onSendSubmitted" { transfers.observe(self); return }
+    if name == "onEngineResync" { transfers.observe(self) }
     if name == "onClipboardChanged" {
       guard stage == .main, capture, let count = body["changeCount"] as? Int else { return }
       let text = body["hasStrings"] as? Bool == true
@@ -187,7 +206,10 @@ final class AppState: ObservableObject {
     }
     if name == "onEngineEvent", let json = body["event"] as? String, let event = try? object(json) {
       if let instance, event["instance_id"] as? String != instance { return }
-      if event["kind"] as? String == "operations" { return }
+      if event["kind"] as? String == "operations" {
+        transfers.observe(self)
+        return
+      }
     }
     scheduleRefresh()
   }
@@ -233,51 +255,119 @@ final class AppState: ObservableObject {
       }
     }
   }
+}
+
+extension AppState {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+  func refreshGateSnapshot() async throws { try await refresh(epoch: generation) }
+#endif
+  // @Published notifies every observer even when the snapshot hasn't changed.
+  private func update<Value: Equatable>(_ path: ReferenceWritableKeyPath<AppState, Value>, _ value: Value) {
+    if self[keyPath: path] != value { self[keyPath: path] = value }
+  }
 
   private func refresh(epoch: Int) async throws {
+    var appliedDevices = false
+    defer {
+      if !appliedDevices && !Task.isCancelled && epoch == generation {
+        update(\.connectionPolicy, nil)
+      }
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    PixelScenes.shared.reads += 1
+#endif
     let (state, diagnostics) = try await host.withEngine { engine in
       let snapshot = try object(callGoString { engine.getState($0) })
       let telemetry = try object(callGoString { engine.getTelemetryState($0) })
       return (snapshot, telemetry)
     }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    if let route = PixelScenes.pendingRoute { try await PixelScenes.shared.beforeApply(route) }
+#endif
     guard epoch == generation else { return }
     guard let id = state["instance_id"] as? String, let settings = state["settings"] as? Fields,
       let values = settings["value"] as? Fields, let policy = values["sync"] as? Fields
     else { throw NativeFailure.malformed }
     let first = instance != id
     instance = id
-    telemetry = diagnostics["configured_enabled"] as? Bool == true
-    name = (state["self"] as? Fields)?["name"] as? String ?? ""
-    localID = (state["self"] as? Fields)?["id"] as? String ?? ""
-    runtime = state["runtime"] as? String ?? ""
-    self.settings = values
-    capabilities =
-      ((state["capabilities"] as? Fields)?["effective"] as? Fields)?.compactMapValues { $0 as? String } ?? [:]
-    sync = policy.compactMapValues { $0 as? Bool }
-    devices = try decode([Peer].self, requestArray(state["devices"]))
-    received = try decode([Receipt].self, requestArray(state["received"]))
+    let identity = state["self"] as? Fields
+    let effective = (state["capabilities"] as? Fields)?["effective"] as? Fields
+    update(\.telemetry, diagnostics["configured_enabled"] as? Bool == true)
+    update(\.name, identity?["name"] as? String ?? "")
+    update(\.localID, identity?["id"] as? String ?? "")
+    update(\.runtime, state["runtime"] as? String ?? "")
+    if !(self.settings as NSDictionary).isEqual(to: values) { self.settings = values }
+    update(\.capabilities, effective?.compactMapValues { $0 as? String } ?? [:])
+    update(\.sync, policy.compactMapValues { $0 as? Bool })
+    var ids = Set<String>()
+    let peers = try decode([Peer].self, requestArray(state["devices"]))
+    update(\.devices, peers.filter { !$0.id.isEmpty && $0.id != localID && ids.insert($0.id).inserted })
+    update(\.connectionPolicy, ConnectionPolicy(sync: policy))
+    appliedDevices = true
+    update(\.received, try decode([Receipt].self, requestArray(state["received"])))
     let current = state["history_revision"] as? String
     if first || current != revision || current == nil {
+      previews = HistoryPreview.Cache(host, keepingDecodedFrom: previews)
       revision = current
       historyVersion += 1
     }
     guard stage == .main else { return }
-    if scanNeeded && incoming == nil {
-      scanNeeded = false
-      if let saved = try await host.nextIncomingShare() {
-        incoming = try decode(Clip.self, saved)
-      }
+    if first {
+      transfers.observe(self)
+      try await host.enableProbe(capture)
     }
-    if first { try await host.enableProbe(capture) }
+    guard epoch == generation else { return }
+    if scanNeeded && incoming == nil { await scanShares(epoch: epoch) }
     guard epoch == generation else { return }
     applied.formIntersection(received.map(\.receiptId))
-    if incoming == nil, apply, let caps = state["capabilities"] as? Fields,
-      let effective = caps["effective"] as? Fields,
-       effective["apply"] as? String == "available",
+    if incoming == nil, apply, effective?["apply"] as? String == "available",
        let next = received.first(where: { $0.autoApplySuperseded != true }),
        next.applyState == "available", applied.insert(next.receiptId).inserted {
       try? await host.applyReceipt(next.receiptId, automatic: true)
     }
+  }
+
+  private func scanShares(epoch: Int) async {
+    scanNeeded = false
+    do {
+      if let saved = try await host.nextIncomingShare(), epoch == generation {
+        incoming = saved.clip
+        host.acceptedShare(saved.id)
+      }
+    } catch {
+      guard epoch == generation else { return }
+      scanNeeded = true
+      report(error)
+    }
+  }
+
+  func pickImage(camera: Bool, isCurrent: @escaping @MainActor () -> Bool) {
+    let id = UUID()
+    perform {
+      do {
+        let historyID = try await self.host.pickImage(camera: camera, photoSelected: {
+          if isCurrent() { self.pendingPhotos.insert(id, at: 0) }
+        }, isCurrent: isCurrent)
+        guard self.pendingPhotos.contains(id) else { return }
+        guard let historyID, !historyID.isEmpty else {
+          self.pendingPhotos.removeAll { $0 == id }
+          return
+        }
+        self.committedPhotos[id] = historyID
+        self.historyVersion += 1
+      } catch {
+        if self.pendingPhotos.contains(id) { self.pendingPhotos.removeAll { $0 == id } }
+        throw error
+      }
+    }
+  }
+
+  func historyPageFinished() -> Set<String> {
+    guard !committedPhotos.isEmpty else { return [] }
+    let ids = Set(committedPhotos.values)
+    pendingPhotos.removeAll { committedPhotos[$0] != nil }
+    committedPhotos.removeAll()
+    return ids
   }
 
   func perform(_ work: @escaping () async throws -> Void) {
@@ -306,7 +396,7 @@ private func requestArray(_ value: Any?) throws -> String {
   String(bytes: try JSONSerialization.data(withJSONObject: value as? [Fields] ?? []), encoding: .utf8) ?? ""
 }
 
-struct Receipt: Decodable {
+struct Receipt: Decodable, Equatable {
   let receiptId: String
   let peerId: String?
   let autoApplySuperseded: Bool?

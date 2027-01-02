@@ -6,7 +6,8 @@ import SwiftUI
 struct CloudAccount: Decodable, Equatable {
   let signedIn: Bool
   let reauthRequired: Bool?
-  let email, account: String?
+  let email, account, cloudUrl: String?
+  let signedInAtMs: Int64?
   var identity: String { email ?? account ?? "Unic Cloud" }
   var authenticated: Bool { signedIn && reauthRequired != true }
 }
@@ -17,18 +18,37 @@ extension AppState {
     return (relay?["url"] as? String ?? "").isEmpty
   }
 
-  func refreshCloud() async throws {
-    let result = try await host.withEngine { engine in
+  @discardableResult
+  func refreshCloud() async throws -> CloudAccount {
+    let epoch = generation
+    cloudRequest &+= 1
+    let ticket = cloudRequest
+    let result = try await host.readCloud { engine in
       try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
     }
     try Task.checkCancellation()
-    cloudAccount = result
+    guard active, epoch == generation, cloudRequest == ticket else { throw CancellationError() }
+    if cloudAccount != result { cloudAccount = result }
+    return result
   }
 
-  func fetchQuota() async throws -> RelayQuota {
-    try await host.withEngine { engine in
-      try RelayQuota(object(callGoString { engine.getCloudRelayUsage($0) }))
+  func refreshQuota() async throws {
+    let epoch = generation
+    guard let expected = cloudAccount, expected.authenticated, officialRelay else { throw CancellationError() }
+    let (current, quota) = try await host.readCloud { engine in
+      // An authoritative rejection can revoke the session during the GET.
+      let usage = Result { try RelayQuota(object(callGoString { engine.getCloudRelayUsage($0) })) }
+      let current = try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
+      return (current, usage)
     }
+    try Task.checkCancellation()
+    guard active, epoch == generation, cloudAccount == expected, officialRelay else { throw CancellationError() }
+    guard current == expected else {
+      cloudAccount = current
+      throw CancellationError()
+    }
+    let value = try quota.get()
+    if relayQuota != value { relayQuota = value }
   }
 }
 
@@ -37,7 +57,9 @@ struct CloudPage: View {
   private var login = CloudLogin()
   @State private var account: CloudAccount?
   @State private var signOut = false
-  @State private var busy = false
+  private enum Request { case account, quota }
+  @State private var request: Request?
+  private var busy: Bool { request != nil }
   @State private var failed = false
   @State private var requestTask: Task<Void, Never>?
 
@@ -69,18 +91,18 @@ struct CloudPage: View {
           }
           if account.authenticated && state.officialRelay { quota }
           Section {
-            Button(label("cloudSignOut"), role: .destructive) { signOut = true }
+            Button(label("cloudSignOut"), role: .destructive) { if ready() { signOut = true } }
               .accessibilityIdentifier("cloud-sign-out")
               .confirmationDialog(label("cloudSignOutConfirmTitle"), isPresented: $signOut, titleVisibility: .visible) {
                 Button(label("cloudSignOut"), role: .destructive) {
-                  run { _ = try await state.host.withEngine { engine in try callGoString { engine.logoutCloud($0) } } }
+                  run { try await state.host.signOutCloud() }
                 }
               } message: { Text(label("cloudSignOutConfirmBody")) }
           }
           Section {
             DisclosureGroup(label("cloudDangerZone"), isExpanded: $expanded) {
               Text(label("cloudDangerZoneFooter")).font(.footnote).foregroundStyle(.secondary)
-              Button(label("cloudDeleteAccount"), role: .destructive) { confirmation = account }
+              Button(label("cloudDeleteAccount"), role: .destructive) { if ready() { confirmation = account } }
                 .accessibilityIdentifier("cloud-delete-account")
                 .disabled(!account.signedIn || account.reauthRequired == true || account.account?.isEmpty != false)
             }
@@ -91,26 +113,28 @@ struct CloudPage: View {
           Text(label("cloudSignInDesc")).font(.footnote).foregroundStyle(.secondary)
         }
       }
-      if busy { ProgressView() }
+      if request == .account { ProgressView() }
       if failed { Button("Try again") { run {} } }
     }
-    .navigationTitle(ux("settings.category.account")).disabled(busy)
+    .navigationTitle(ux("settings.category.account")).disabled(request == .account)
     .onAppear { run {} }
-    .onDisappear { requestTask?.cancel(); requestTask = nil; expanded = false }
+    .onValueChange(of: state.cloudAccount) { account = $0 }
+    .onDisappear { requestTask?.cancel(); requestTask = nil; request = nil; expanded = false }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("quota-fixture") { account = $0 ? PixelScenes.account : state.cloudAccount }
+    .pixelCommand("quota-wait") { if $0 { _ = ready() } else { state.issue = nil } }
+    .pixelCommand("quota-action") { request = $0 ? .quota : nil }
+    .pixelCommand("account-confirm") { confirmation = $0 ? PixelScenes.account : nil }
+#endif
     .sheet(isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } })) {
       if let expected = confirmation {
         AccountDeletion(identity: expected.identity) {
           confirmation = nil
-          run {
-            try await state.host.withEngine { engine in
-              let current = try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
-              guard current.signedIn, current.reauthRequired != true, current.account != nil,
-                current.account == expected.account, current.email == expected.email
-              else { throw NativeFailure.malformed }
-              _ = try callGoString { engine.deleteCloudAccount($0) }
-            }
-          }
+          run { try await state.host.deleteCloudAccount(expected) }
         }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "account-confirm"))
+#endif
       }
     }
   }
@@ -123,38 +147,51 @@ struct CloudPage: View {
         Text(label(usageFailed ? "relayQuotaFetchError" : "relayQuotaLoading"))
           .font(.footnote).foregroundStyle(usageFailed ? Color.orange : .secondary)
       }
-      Button { run {} } label: {
+      Button { run(.quota) {} } label: {
         SettingsLabel(title: label(busy ? "relayQuotaRefreshing" : "relayQuotaRefresh"))
-      }.buttonStyle(.plain).accessibilityIdentifier("relay-quota-refresh")
+      }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .background(PixelAnchor(.action, "quota-action"))
+#endif
+      .buttonStyle(.plain).disabled(request == .quota).accessibilityIdentifier("relay-quota-refresh")
     } header: { Text(label("relayQuotaSection")) } footer: { Text(label("relayQuotaFooter")) }
   }
 
-  private func run(_ action: @escaping () async throws -> Void) {
-    guard !busy else { return }
-    busy = true
+  private func loadQuota(for status: CloudAccount) async {
+    do {
+      try await state.refreshQuota()
+      usageFailed = false
+    } catch is CancellationError { return } catch {
+      if !Task.isCancelled && state.cloudAccount == status { usageFailed = true }
+    }
+  }
+
+  private func ready() -> Bool {
+    if request == .quota { state.issue = ux("settingsIos.operationPending") }
+    return !busy
+  }
+
+  private func run(_ scope: Request = .account, _ action: @escaping () async throws -> Void) {
+    guard ready() else { return }
+    request = scope
     failed = false
     requestTask = Task {
-      defer { busy = false }
+      defer { if !Task.isCancelled { request = nil } }
+      let previous = account
       do {
         try await action()
         try Task.checkCancellation()
-        let status = try await state.host.withEngine { engine in
-          try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
-        }
+        let status = try await state.refreshCloud()
         try Task.checkCancellation()
-        let previouslySignedIn = account?.signedIn == true || account?.reauthRequired == true
-        if account != status { usageFailed = false }
+        let previouslySignedIn = previous?.signedIn == true || previous?.reauthRequired == true
+        if previous != status { usageFailed = false }
         account = status
-        state.cloudAccount = status
         state.scheduleRefresh()
         if previouslySignedIn && !status.signedIn && status.reauthRequired != true { dismiss(); return }
         if status.authenticated && state.officialRelay {
-          let data = try? await state.fetchQuota()
-          try Task.checkCancellation()
-          usageFailed = data == nil
-          if let data, state.cloudAccount == status { state.relayQuota = data }
+          await loadQuota(for: status)
         }
-      } catch {
+      } catch is CancellationError { return } catch {
         if !Task.isCancelled { failed = true }
       }
     }
@@ -252,6 +289,6 @@ private struct AccountDeletion: View {
         }
       }.navigationTitle(ux(key + "Title")).navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Cancel") { dismiss() } }
-    }.onChange(of: phase) { if $0 != .active { dismiss() } }
+    }.onValueChange(of: phase) { if $0 != .active { dismiss() } }
   }
 }

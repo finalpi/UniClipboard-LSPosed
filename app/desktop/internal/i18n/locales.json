@@ -1,4 +1,32 @@
 {
+  "正在选择传输路径": {
+    "en": "Choosing route",
+    "ja": "経路を選択中",
+    "pt-BR": "Escolhendo rota",
+    "ru": "Выбор пути",
+    "de": "Wegsuche"
+  },
+  "已切换到中转": {
+    "en": "Switched to Relay",
+    "ja": "中継に切替済み",
+    "pt-BR": "Via retransmissor",
+    "ru": "Через реле",
+    "de": "Über Relay"
+  },
+  "局域网探测超时": {
+    "en": "LAN check timed out",
+    "ja": "LAN 確認がタイムアウトしました",
+    "pt-BR": "Tempo da verificação de LAN esgotado",
+    "ru": "Время проверки LAN истекло",
+    "de": "Zeitlimit für LAN-Prüfung erreicht"
+  },
+  "传输路径未知": {
+    "en": "Route unknown",
+    "ja": "経路不明",
+    "pt-BR": "Rota desconhecida",
+    "ru": "Путь неизвестен",
+    "de": "Weg unbekannt"
+  },
   "离线可中转": {
     "en": "Offline · relay available",
     "ja": "オフライン・中継可",
@@ -138,6 +166,62 @@
     "pt-BR": "Ativação",
     "ru": "Вызов",
     "de": "Aktivierung"
+  },
+  "甩动光标": {
+    "en": "Shake the pointer",
+    "ja": "ポインタを振る",
+    "pt-BR": "Agitar o ponteiro",
+    "ru": "Встряхнуть указатель",
+    "de": "Zeiger schütteln"
+  },
+  "甩动力度": {
+    "en": "Shake strength",
+    "ja": "振る強さ",
+    "pt-BR": "Intensidade do movimento",
+    "ru": "Сила встряхивания",
+    "de": "Schüttelstärke"
+  },
+  "轻": {
+    "en": "Light",
+    "ja": "弱",
+    "pt-BR": "Leve",
+    "ru": "Слабо",
+    "de": "Leicht"
+  },
+  "中": {
+    "en": "Medium",
+    "ja": "中",
+    "pt-BR": "Médio",
+    "ru": "Средне",
+    "de": "Mittel"
+  },
+  "重": {
+    "en": "Strong",
+    "ja": "強",
+    "pt-BR": "Forte",
+    "ru": "Сильно",
+    "de": "Stark"
+  },
+  "长按按键": {
+    "en": "Hold a key",
+    "ja": "キーを長押し",
+    "pt-BR": "Manter uma tecla pressionada",
+    "ru": "Удерживать клавишу",
+    "de": "Taste gedrückt halten"
+  },
+  "拖动文件时，快速来回移动光标。": {
+    "en": "While dragging a file, move the pointer quickly back and forth.",
+    "ja": "ファイルをドラッグ中にポインタをすばやく往復させます。",
+    "pt-BR": "Ao arrastar um arquivo, mova o ponteiro rapidamente de um lado para o outro.",
+    "ru": "При перетаскивании файла быстро двигайте указатель из стороны в сторону.",
+    "de": "Beim Ziehen einer Datei den Zeiger schnell hin und her bewegen."
+  },
+  "支持文字、图片、文件和文件夹。在空白处松开可取消。": {
+    "en": "Drag text, images, files or folders. Release over empty space to cancel.",
+    "ja": "テキスト、画像、ファイル、フォルダに対応。空白で離すとキャンセルします。",
+    "pt-BR": "Arraste texto, imagens, arquivos ou pastas. Solte em uma área vazia para cancelar.",
+    "ru": "Можно перетаскивать текст, изображения, файлы и папки. Для отмены отпустите на пустом месте.",
+    "de": "Text, Bilder, Dateien oder Ordner ziehen. Zum Abbrechen über einer freien Fläche loslassen."
   },
   "按住鼠标左键，再长按下方按键。": {
     "en": "Hold the left mouse button, then hold the key below.",
@@ -3652,6 +3736,13 @@
     "pt-BR": "Conectado",
     "ru": "Подключено",
     "de": "Verbunden"
+  },
+  "连接中…": {
+    "en": "Connecting…",
+    "ja": "接続中…",
+    "pt-BR": "Conectando…",
+    "ru": "Подключение…",
+    "de": "Verbinden…"
   },
   "连接中": {
     "en": "Connecting",
@@ -11577,6 +11668,13 @@
     "ru": "Нажатие других клавиш не прерывает отсчёт.",
     "de": "Andere Tasten unterbrechen die Zeitmessung nicht."
   },
+  "Wayland 不支持悬浮栈临时快捷键。请使用悬浮栈控制栏粘贴。": {
+    "en": "Temporary Floating Stack shortcuts are unavailable on Wayland. Use the control bar to paste.",
+    "ja": "Wayland ではフローティングスタックの一時ショートカットを使えません。操作バーから貼り付けてください。",
+    "pt-BR": "Os atalhos temporários da pilha flutuante estão indisponíveis no Wayland. Use a barra de controle para colar.",
+    "ru": "Временные сочетания клавиш плавающего стека недоступны в Wayland. Для вставки используйте панель управления.",
+    "de": "Temporäre Tastenkürzel für den schwebenden Stapel sind unter Wayland nicht verfügbar. Verwende zum Einfügen die Steuerleiste."
+  },
   "Wayland 不支持长按快捷键。": {
     "en": "Hold shortcuts are unavailable on Wayland.",
     "ja": "Wayland では長押しを使用できません。",
@@ -11793,6 +11891,20 @@
     "pt-BR": "Atualizar status",
     "ru": "Обновить статус",
     "de": "Status aktualisieren"
+  },
+  "重连": {
+    "en": "Reconnect",
+    "ja": "再接続",
+    "pt-BR": "Reconectar",
+    "ru": "Переподключить",
+    "de": "Neu verbinden"
+  },
+  "已请求重连": {
+    "en": "Reconnect requested",
+    "ja": "再接続を要求しました",
+    "pt-BR": "Reconexão solicitada",
+    "ru": "Запрошено переподключение",
+    "de": "Neuaufbau angefordert"
   },
   "检测连接": {
     "en": "Check Connection",

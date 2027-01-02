@@ -1,4 +1,5 @@
 {
+  "operationPending": "Wait for the current action to finish, then try again.",
   "keyboard": {
     "title": "Keyboard",
     "status": {
@@ -61,7 +62,9 @@
         "subtitle": "Confirms everything works",
         "instructions": "Tap the field, then press and hold the globe key and choose Unic.",
         "placeholder": "Tap to bring up the keyboard",
-        "detected": "Detected, with Full Access. You're all set.",
+        "detected": "Full Access was detected recently. Check Settings for current access.",
+        "waiting": "Keyboard added. Switch to Unic to check Full Access.",
+        "unconfirmed": "Keyboard added. Full Access could not be verified.",
         "stillOffHint": "Saved text and links work with Full Access off."
       }
     },
@@ -253,13 +256,13 @@
     }
   },
   "sync": {
-    "footer": "When Auto-copy received is on, new content from paired devices is written to this device clipboard immediately; when off, it is only highlighted on Home. Auto-send copied reads every copy, so set Clipboard access to Allow first or iOS will ask each time.",
+    "footer": "If iOS keeps asking to paste, check Clipboard Access.",
     "autoApply": "Auto-copy received",
     "autoPush": "Auto-send copied",
     "sse": "Live push (SSE)"
   },
   "extensions": {
-    "footer": "The share extension lets you send items to Unic directly from the iOS share sheet in other apps.",
+    "footer": "To send from another app, tap Share and choose Unic.",
     "keyboard": "Keyboard",
     "share": "Share",
     "shortcuts": "Shortcuts"
@@ -270,5 +273,46 @@
   },
   "general": {
     "checkUpdateOnLaunch": "Check for updates on launch"
+  },
+  "supportReports": {
+    "title": "Diagnostic report",
+    "entry": "Share report",
+    "entryDescription": "Review before uploading. Send only the report ID to support.",
+    "partial": "Some records could not be included.",
+    "upload": "Upload report",
+    "history": "Past reports",
+    "new": "New report",
+    "copyID": "Copy ID",
+    "deleteTitle": "Delete this report from the cloud?",
+    "deleteDescription": "Support will lose access to this report. Information already read cannot be recalled.",
+    "delete": "Delete report",
+    "retryDelete": "Retry deletion",
+    "confirmDelete": "Confirm deletion",
+    "retry": "Retry upload",
+    "rejected": "Report rejected. Check the system clock or export local logs.",
+    "limited": "Too many requests. Try again later.",
+    "expiredPreview": "Preview expired. Prepare a new report.",
+    "empty": "No eligible records from the last 24 hours.",
+    "denied": "Request denied. Check your access permissions.",
+    "recipient": "Unic support and authorized AI assistants can use the report ID to help diagnose the problem.",
+    "pending": "Upload unconfirmed",
+    "privacy": "Excludes clipboard contents, device names and addresses.",
+    "sendID": "Copy this ID and send it to support. No file is needed.",
+    "retention": "The report expires in 7 days. You can delete it sooner.",
+    "unconfirmed": "The upload may have finished. Check its status before sending again.",
+    "deleted": "Report deleted",
+    "window": "App activity in the last 24 hours",
+    "check": "Check status",
+    "deleting": "Deletion unconfirmed",
+    "missing": "No report ID yet. Check again later.",
+    "deleteUnconfirmed": "Try deleting again. Support may still be able to view the report.",
+    "summary": "{{count}} records · {{size}}",
+    "working": "Working…",
+    "submitted": "Submitted",
+    "expires": "Available until",
+    "expiredID": "This report has expired.",
+    "copied": "Copied",
+    "unavailable": "Couldn’t read the report. Try again.",
+    "storage": "Couldn’t open the private report history."
   }
 }

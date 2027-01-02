@@ -1,4 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { doubleTapIOS, observeIOSHistory, tapIOSEdge } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
+import completeSetup from "../perf/flows/home-startup.mjs";
 import allowPaste from "./live-paste-access.mjs";
 
 export const only = "ios";
@@ -15,23 +18,7 @@ export default async function run(ctx) {
     await expect(button).toBeVisible({ timeout: 20000 });
     await button.tap();
   };
-  await expect(id("setup-start-clean")).toBeVisible({ timeout: 60000 });
-  await shot("welcome");
-  await tap("onboarding-next");
-  await shot("sync");
-  await tap("onboarding-next");
-  await expect(id("onboarding-skip")).toBeVisible();
-  await shot("system");
-  await tap("onboarding-start-config");
-  await expect(id("onboarding-pair-later")).toBeVisible({ timeout: 30000 });
-  await shot("config");
-  await tap("onboarding-pair-later");
-  await shot("caps");
-  await tap("onboarding-caps-done");
-  await shot("ready");
-  await tap("onboarding-finish");
-  await shot("consent");
-  await tap("onboarding-telemetry-decline");
+  await completeSetup(ctx, tap, shot);
   const card = id(/^history-card-/).first();
   await expect(id("home-add-menu")).toBeVisible({ timeout: 30000 });
   await expect(card).toBeHidden();
@@ -52,7 +39,12 @@ export default async function run(ctx) {
   await tap("devices-other-enter");
   await expect(id("devices-join-input")).toBeVisible();
   await shot("enter");
-  await tap("devices-pairing-close");
+  await tapIOSEdge(ctx, "devices-pairing-back");
+  await expect(id("devices-join-input")).toBeHidden();
+  await tap("devices-other-enter");
+  await expect(id("devices-join-input")).toBeVisible();
+  await tapIOSEdge(ctx, "devices-pairing-close", true);
+  await expect(id("devices-other-enter")).toBeHidden();
   await expect(id("devices-join-input")).toBeHidden();
   await text(/^(Settings|设置)$/).tap();
   await expect(id("settings-auto-push")).toBeVisible();
@@ -86,20 +78,68 @@ export default async function run(ctx) {
   await input.fill("Unic Mobile");
   await expect(card).toBeVisible();
   await shot("filtered");
-  await card.tap();
+  const simulator = device.unstable_raw.deviceId;
+  const single = await observeIOSHistory(simulator, () => card.tap());
+  const release = single.find(step => step.event === "tap");
+  const detail = single.find(step => step.event === "detail");
+  if (!release || !detail || detail.ms - release.ms >= 340) throw new Error("Single tap delayed");
   await expect(text(/^Unic Mobile E2E$/)).toBeVisible();
   await shot("record");
+  const star = id("detail-star");
+  await expect(star).not.toBeSelected();
+  await tapIOSEdge(ctx, "detail-star", true);
+  await expect(star).toBeSelected();
+  await shot("star-edge");
+  await tapIOSEdge(ctx, "detail-star");
+  await expect(star).not.toBeSelected();
   await tap("detail-quick-sendTo");
   await expect(text(/^(No devices yet|暂无设备)$/)).toBeVisible();
   await expect(id("send-resend-item")).toBeHidden();
   await shot("send");
+  const refresh = await observeIOSHistory(simulator, () => tapIOSEdge(ctx, "send-refresh"));
+  if (refresh.filter(step => step.event === "sendRefresh").length !== 1) throw new Error("Refresh edge missed");
+  await expect(id("send-close")).toBeVisible();
   await tap("send-close");
+  await expect(id("send-close")).toBeHidden();
   await tap("detail-back");
+  // The search controls reappear before the outgoing detail stops covering them.
+  await expect(id("detail-back")).toBeHidden();
+  await expect(input).toBeVisible();
+  await expect(card).toBeVisible();
+  await shot("search-after-detail");
   await tap("history-search-close");
   await expect(input).toBeHidden();
-  await card.longPress();
+  await clipboard(ctx, "clipboard-fixture-confirmed");
+  await device.openApp(bundleId);
+  await expect(card).toBeVisible();
+  await settle(800);
+  const events = await observeIOSHistory(simulator, () => doubleTapIOS(device, card));
+  if (!events.some(step => step.event === "double") ||
+      events.filter(step => step.event === "copy").length !== 1 ||
+      events.some(step => ["open", "detail", "detailImage"].includes(step.event)) ||
+      events.filter(step => step.event === "copied").length !== 1 ||
+      execFileSync("xcrun", ["simctl", "pbpaste", simulator], { encoding: "utf8" }) !== "Unic Mobile E2E") {
+    throw new Error("Double tap must copy once without entering detail");
+  }
+  await expect(id("detail-back")).toBeHidden();
+  await app.screenshot("double-tap-copy");
+  const held = await observeIOSHistory(simulator, () => card.longPress({ duration: 500 }));
+  if (!held.some(step => step.event === "hold") || held.some(step => ["open", "copy"].includes(step.event))) {
+    throw new Error("Hold must open only the menu");
+  }
   await expect(id("history-action-select")).toBeVisible();
   await shot("context");
+  await tapIOSEdge(ctx, "history-top-pin", true);
+  await expect(id("history-context-close")).toBeHidden();
+  await settle(650);
+  await card.longPress({ duration: 500 });
+  await expect(id("history-top-pin")).toHaveAccessibleName(/^(取消置顶|Unpin)$/);
+  await shot("pin-edge");
+  await tapIOSEdge(ctx, "history-top-pin");
+  await expect(id("history-context-close")).toBeHidden();
+  await settle(650);
+  await card.longPress({ duration: 500 });
+  await expect(id("history-top-pin")).toHaveAccessibleName(/^(置顶|Pin)$/);
   await tap("history-action-select");
   await expect(id("history-batch-delete")).toBeEnabled();
   await shot("selection");

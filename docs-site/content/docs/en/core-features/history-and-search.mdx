@@ -39,6 +39,9 @@ Click **Sort Order** to the left of the list/grid toggle in the main window. The
 - The grid arranges cards to fit the available width. Drag the **Card size** slider in the toolbar to resize them. If the grid has items but you can’t see the slider, widen the window.
 - To **browse older items**, move the pointer near the right edge of the list or grid. If the items don’t all fit on screen, the scrollbar appears. You don’t need to scroll first. When you press the scrollbar thumb, it changes color and stays the same width. Drag it down and release the mouse button to stop at that position. Scroll to the bottom to load more items.
 - To copy an item directly from the list, hover over its row briefly. Click **Copy** when it replaces the timestamp in the upper-right corner.
+- To send an item to another device, select it and open **Send to…** in the detail pane. Online indicators in the sidebar and send menu reflect the [current connection](./devices#read-device-connection-status). The **Offline devices** group can include devices marked **Reconnecting** or **Paused**. After sending, check [delivery](./sync#what-happens-on-a-copy) in the item details.
+
+On Android and iOS, open an item with a single image file. On iOS, wait for the preview. On Android, you can continue without a preview. Tap **Copy** to [copy the image](./mobile#copy-an-image-from-a-file).
 
 On Windows, select a history item that contains just one image file. Wait for the preview and keep the original file available. To paste the picture into a chat or document, choose **Copy image** in the detail pane or **Quick Look**. For a GIF or animated WebP, choose **Copy first frame** to paste a still image.
 
@@ -108,9 +111,11 @@ Search rules:
 - `%`, `_`, `and` and `or` match literally. Entering `Hi and 你好` requires the term `and` too.
 - Text search skips pinyin matching, OCR, accent folding, and web fetching. Filter suggestions support pinyin.
 
-You can filter by type (text, rich text, image, file, folder), tag, source (local, a specific device, external, migrated), file extension, and time range. See [Search Syntax](../reference/search-syntax) for the exact input syntax.
+On Desktop, you can filter by type (text, rich text, image, file, folder), tag, source (local, a specific device, external, migrated), file extension, and time range. See [Search Syntax](../reference/search-syntax) for the exact input syntax.
 
 ![Filtering local history in Desktop using keywords and #tag, @device, and /type syntax](/images/docs/core-features/history-search-filters.png)
+
+On Android and iOS, select **Other devices** to [find received items](./mobile#find-received-items) with or without a keyword. This filter includes items from external channels.
 
 <Callout>
 The CLI does not currently have a full-text search command; `unic history list` only supports filtering by type, tag, and source.

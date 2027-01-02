@@ -1,4 +1,10 @@
 import SwiftUI
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+extension Destination: CaseIterable {}
+extension Preferences {
+  static var gateRoutes: [String] { Destination.allCases.map(\.rawValue) }
+}
+#endif
 
 private enum Destination: String, Hashable {
   case account, sync, history, clipboard, storage, network, externalAccess, keyboard, share, shortcuts
@@ -128,17 +134,23 @@ struct Preferences: View {
               divider
               row(.developer, "wrench.and.screwdriver", .gray)
             }
-          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 52).padding(.bottom, 105)
+          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 4).padding(.bottom, 105)
         }.trackDock(shell)
-        RootTitle(tab: .settings) { EmptyView() }
+          .safeAreaInset(edge: .top, spacing: 0) { RootTitle(tab: .settings) { EmptyView() } }
       }
       .background(Color.page.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
       .navigationDestination(for: Destination.self) { target in
         page(target).navigationTitle(target.title).navigationBarTitleDisplayMode(.inline)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.page, "settings-" + target.rawValue))
+#endif
       }
       .onDisappear { login.cancel() }
-    }.onChange(of: path) { next in
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .onReceive(PixelScenes.shared.open) { key in path = Destination(rawValue: key).map { [$0] } ?? [] }
+#endif
+    }.onValueChange(of: path) { next in
       shell.immersive = !next.isEmpty
       shell.minimized = false
     }
@@ -149,12 +161,13 @@ struct Preferences: View {
   private func group<Content: View>(_ header: String, foot: String? = nil, @ViewBuilder content: () -> Content)
     -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(ux(header)).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+      Text(ux(header)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, 16).frame(minHeight: 40)
       VStack(spacing: 0, content: content)
         .background(Color.card, in: RoundedRectangle(cornerRadius: 26))
       if let foot {
-        Text(ux(foot)).font(.system(size: 13)).foregroundStyle(.secondary)
+        Text(ux(foot)).font(.footnote).foregroundStyle(.secondary)
           .lineSpacing(0.5).fixedSize(horizontal: false, vertical: true)
           .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
       }
@@ -180,10 +193,13 @@ struct Preferences: View {
       Toggle(isOn: enabled) {
         VStack(alignment: .leading, spacing: 2) {
           Text(ux("settings.hub.clipboardSync." + key + ".title"))
-          Text(ux("settings.hub.clipboardSync." + key + ".descP2p")).font(.system(size: 13))
+          Text(ux("settings.hub.clipboardSync." + key + ".descP2p")).font(.footnote)
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }.accessibilityIdentifier(id)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .background(PixelAnchor(.toggle, id, value: enabled.wrappedValue))
+#endif
     }.padding(.vertical, 15).settingsRow()
   }
 
@@ -244,10 +260,14 @@ private extension View {
 
 private struct DiagnosticPreferences: View {
   @EnvironmentObject private var state: AppState
-  @State private var until: Date?
+  private enum Capture {
+    case loading, ready(until: Date?), failed
+  }
+  @State private var capture = Capture.loading
   @State private var busy = false
   @State private var exporting = false
-  @State private var loaded = false
+  @State private var sharingReport = false
+  @State private var retry = 0
 
   var body: some View {
     Form {
@@ -258,22 +278,30 @@ private struct DiagnosticPreferences: View {
       } footer: { Text(ux("settings.analytics.footer")) }
       Section {
         TimelineView(.periodic(from: .now, by: 30)) { time in
-          let seconds = (until ?? .distantPast).timeIntervalSince(time.date)
-          Button { Task { await load(enable: seconds <= 0) } } label: {
-            HStack(spacing: 12) {
-              Image(systemName: "waveform.path.ecg").font(.title2)
-              VStack(alignment: .leading) {
-                Text(ux("settingsIos.diagnostics.capture." + (seconds > 0 ? "stop" : "start")))
-                if seconds > 0 {
-                  Text(ux("settingsIos.diagnostics.capture.remaining", ["count": "\(Int(ceil(seconds/60)))"]))
-                    .font(.footnote).foregroundStyle(.secondary)
-                }
-              }
-            }
-          }.foregroundStyle(.primary).disabled(!loaded || busy).accessibilityIdentifier("diagnostics-capture")
+          switch capture {
+          case .loading:
+            ProgressView()
+              .accessibilityLabel(ux("settingsIos.diagnostics.capture.title"))
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.status, "capture-loading"))
+#endif
+          case .failed:
+            Button("Try again") { capture = .loading; retry += 1 }
+          case .ready(let until):
+            captureButton(seconds: (until ?? .distantPast).timeIntervalSince(time.date))
+          }
         }
       } header: { Text(ux("settingsIos.diagnostics.capture.title")) }
         footer: { Text(ux("settingsIos.diagnostics.capture.description")) }
+      Section {
+        Button { sharingReport = true } label: {
+          Label(ux("settingsIos.supportReports.entry"), systemImage: "doc.text")
+        }
+        .foregroundStyle(.primary)
+        .disabled(exporting)
+        .accessibilityIdentifier("diagnostics-report")
+      } footer: { Text(ux("settingsIos.supportReports.entryDescription")) }
       Section {
         Button {
           guard !exporting else { return }
@@ -293,13 +321,43 @@ private struct DiagnosticPreferences: View {
         }.disabled(exporting).foregroundStyle(.primary).accessibilityIdentifier("diagnostics-export")
       } header: { Text(ux("settingsAbout.log.title")) } footer: { Text(ux("settings.live.sessionLogsFooter")) }
     }
-    .task(id: state.active) { if state.active { await load() } }
+    .sheet(isPresented: $sharingReport) {
+      SupportReportSheet(host: state.host)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "support"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .background { if case .ready = capture { PixelAnchor(.status, "capture-ready") } }
+    .pixelCommand("support") { sharingReport = $0 }
+#endif
+    .task(id: state.active ? retry : -1) { if state.active { await load() } }
+  }
+
+  private func captureButton(seconds: TimeInterval) -> some View {
+    Button { Task { await load(enable: seconds <= 0) } } label: {
+      HStack(spacing: 12) {
+        Image(systemName: "waveform.path.ecg").font(.title2)
+        VStack(alignment: .leading) {
+          Text(ux("settingsIos.diagnostics.capture." + (seconds > 0 ? "stop" : "start")))
+          if seconds > 0 {
+            Text(ux("settingsIos.diagnostics.capture.remaining", ["count": "\(Int(ceil(seconds/60)))"]))
+              .font(.footnote).foregroundStyle(.secondary)
+          }
+        }
+      }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .background(PixelAnchor(.action, seconds > 0 ? "capture-stop" : "capture-start"))
+#endif
+    .foregroundStyle(.primary).disabled(busy).accessibilityIdentifier("diagnostics-capture")
   }
 
   private func load(enable: Bool? = nil) async {
-    guard !busy else { return }
-    busy = true
-    defer { busy = false }
+    guard state.active, enable == nil || !busy else { return }
+    let generation = state.generation
+    if enable != nil { busy = true }
+    defer { if enable != nil { busy = false } }
     do {
       let data = try await state.host.withEngine { engine in
         try object(callGoString { err in
@@ -311,11 +369,28 @@ private struct DiagnosticPreferences: View {
         })
       }
       guard !Task.isCancelled else { return }
-      loaded = true
-      if let local = data["local"] as? Fields, local["source"] as? String == "override",
-         local["effective_level"] as? String == "debug", let expiry = local["expires_at_ms"] as? Double {
-        until = Date(timeIntervalSince1970: expiry/1000)
-      } else { until = nil }
-    } catch { if !Task.isCancelled { state.report(error) } }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      if enable == nil {
+        let local = data["local"] as? Fields
+        let expiry = local?["expires_at_ms"] as? Double ?? 0
+        try await PixelScenes.shared.delayDiagnostics(active: local?["source"] as? String == "override"
+          && local?["effective_level"] as? String == "debug" && expiry > Date.now.timeIntervalSince1970 * 1000)
+      }
+#endif
+      guard state.active, generation == state.generation, !Task.isCancelled else { return }
+      guard let local = data["local"] as? Fields,
+            let source = local["source"] as? String, ["config", "override"].contains(source),
+            let level = local["effective_level"] as? String else { throw NativeFailure.malformed }
+      if source == "override", level == "debug" {
+        guard let expiry = local["expires_at_ms"] as? Double else { throw NativeFailure.malformed }
+        capture = .ready(until: Date(timeIntervalSince1970: expiry / 1000))
+      } else {
+        capture = .ready(until: nil)
+      }
+    } catch {
+      guard state.active, generation == state.generation, !Task.isCancelled else { return }
+      if case .loading = capture { capture = .failed }
+      state.report(error)
+    }
   }
 }

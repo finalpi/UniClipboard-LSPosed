@@ -25,7 +25,7 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=de
 ./sign-emulator.sh
 ```
 
-Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer, domain colors, navigation scroll thresholds, search dismissal distance, word selection helpers and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
+Both targets run `scripts/prepare-ui.sh` to copy the HarmonyOS identity mapping, pixel renderer, domain colors, navigation scroll thresholds, search dismissal distance, word selection helpers and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
 
 ## Launch
 
@@ -112,6 +112,19 @@ sharing, diagnostics and information pages. Reducing retention can delete
 old records. Clearing previews retains originals. The Demo shows a sample
 account. The development package does not provide cloud authentication.
 
+## Share diagnostics
+
+Open Settings → Diagnostics → Share diagnostic report. Review the recipient,
+record count, size and privacy notice. Confirm to upload. Copy the returned ID
+to send to support. Expand Previous reports in the same bottom sheet to find
+an earlier ID, check an uncertain upload or delete a report.
+
+For a local ZIP, open Settings → Diagnostics and tap Share diagnostic bundle. Choose a trusted
+recipient in the system panel or cancel to return to Diagnostics. The ZIP
+contains redacted local Engine logs and a manifest with version information
+and runtime state. Sharing does not require telemetry consent or enable uploads.
+Demo only shows a message.
+
 ## Demo and scene capture
 
 Build the separate demo from `app/harmonyos` using the same SDK and signing tools plus Bun. This build requires no Go toolchain. It uses the same ArkUI page and controls as the native application. Install the demo alongside the native application.
@@ -123,7 +136,7 @@ hdc -t "$target" install -r build/demo/entry/build/default/outputs/default/entry
 hdc -t "$target" shell aa start -a EntryAbility -b app.uniclipboard.harmony.demo.dev
 ```
 
-Choose a scene from the catalog. Use Back to close an overlay or subpage and return to the catalog. To launch a specific scene, pass `--ps UNIC_DEMO_SCENE home` to the start command. The supported main and onboarding scenes come from [Expo's registry](../expo/src/engine/demoScenes.json). Only the demo entry point reads the selector. Unknown names open the catalog.
+Choose a scene from the catalog. Use Back to close an overlay or subpage and return to the catalog. To launch a specific scene, pass `--ps UNIC_DEMO_SCENE home` to the start command. The supported main and onboarding scenes come from [the demo registry](demo/demoScenes.json). Only the demo entry point reads the selector. Unknown names open the catalog.
 
 The demo contains no native library or network grants. It stores changes in memory and simulates local copy, saving, peer review and sending. It cannot authenticate, scan, pair real devices, modify the system clipboard, export files or migrate a profile. The native package does not contain the catalog or demo seed. The HarmonyOS application starts with a new profile. The catalog omits the legacy setup stage used by other platforms. The settings and permission copy describe HarmonyOS behavior. For a reproducible screenshot set see [the scene suite](../../e2e/mobile/README.md#harmonyos-scenes).
 
@@ -163,8 +176,14 @@ Unic CI invitation group.
 
 The [Testing API](https://developer.huawei.com/consumer/cn/doc/doccenter-connect-api/agc-help-test-api-guide-0000002236015562)
 uses the previous version's metadata and a 14-day invitation window.
-It binds the existing group without adding members, creating a public link
-or sending notifications. Keep the group empty until testers are authorized.
+When configuring the test version, CI requests a share link
+([`needShareLink: 1`](https://developer.huawei.com/consumer/cn/doc/doccenter-connect-api/agc-publish-api-data-testtaskinfo-0000002648371004)).
+It binds the existing group without adding members or sending notifications.
+Keep the group empty until testers are authorized.
+Copy the share link from the Huawei console. Before sharing the plain link,
+add the authorized testers to the Unic CI group. To invite testers by code
+instead, append `&invitationCode=<code>` to the link using a valid code for
+that group. Share either link only with authorized testers.
 Review the package and version IDs in the run summary and check the Huawei
 test version list. If upload or submission is uncertain, reconcile the IDs
 in Huawei before retrying. Resume an existing draft in the console. A fresh

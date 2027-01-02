@@ -15,6 +15,9 @@ struct UnicApp: App {
       RootPage()
         .sheet(item: $state.incoming, onDismiss: state.shareDismissed) { clip in
           SendSheet(clip: clip, systemShare: true)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "incoming"))
+#endif
         }
         .environmentObject(state)
         .environmentObject(state.transfers)
@@ -23,7 +26,7 @@ struct UnicApp: App {
           state.shareDismissed()
         }
         .onAppear { if phase == .active { state.activate() } }
-        .onChange(of: phase) { value in
+        .onValueChange(of: phase) { value in
           if value == .active { state.activate() }
           if value == .background { state.suspend() }
         }

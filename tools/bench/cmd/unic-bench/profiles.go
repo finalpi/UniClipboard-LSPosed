@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 )
 
@@ -60,14 +61,26 @@ func configure(w *workload, profile string, rounds int) {
 		}
 	}
 	t := scenarios.TimingsForProfile(scenarios.Profile(profile))
-	if profile == "soak" && strings.HasPrefix(w.ID, "desktop.") && w.ID != "desktop.startup" && w.ID != "desktop.audit" && w.ID != "desktop.settings" {
+	if profile == "soak" && strings.HasPrefix(w.ID, "desktop.") && w.ID != "desktop.drop" && w.ID != "desktop.startup" && w.ID != "desktop.audit" && w.ID != "desktop.settings" {
 		w.Dataset = "soak"
 	}
 	w.Window = window(w, profile, &t)
 }
 
 func window(w *workload, profile string, t *scenarios.Timings) string {
+	if mobilebench.Sync(w.ID) {
+		return fmt.Sprintf("5s idle, three batches of three PNGs with %ds recovery each, 500ms between receiver reads", mobilebench.Recovery(profile))
+	}
+	if mobilebench.Action(w.ID) != "" {
+		return "one verified D2 interaction flow per round, excluding setup"
+	}
 	switch w.ID {
+	case mobilebench.AndroidEmpty, mobilebench.AndroidHistory:
+		return "median of six foreground package PSS readings at 30–35s after restart"
+	case "mobile.ios.home-empty", "mobile.ios.home-history":
+		return "restart and same-process resume to visible home and confirmed menu open, median of 30–35s after restart"
+	case "mobile.ios.welcome-memory":
+		return "diagnostic welcome launch, then sample 5, 6, 7 (median) and 20 seconds after launch returns"
 	case "service.clipboard-latency":
 		return "one pass, 5 host phases with 6 transfers each, one first write per fresh pair of private macOS pasteboards"
 	case "desktop.helper-memory":
@@ -102,6 +115,8 @@ func window(w *workload, profile string, t *scenarios.Timings) string {
 		return fmt.Sprintf("%d cycles, %s open, %s rest, %s hidden", t.FgCloseRounds, t.FgCloseHold, t.FgCloseRest, t.FgHideHold)
 	case "desktop.quick-panel-memory":
 		return "first open plus 10 warm cycles, 5 private WS samples per phase, 25 production hotkey reopens after reclamation"
+	case "desktop.drop":
+		return fmt.Sprintf("cold open, %d warm cycles, %s each for standby, visible and post-close", scenarios.DropCycles, scenarios.DropWindow)
 	case "desktop.quick-panel":
 		return fmt.Sprintf("%s cold, %s rest, %d warm cycles of %s open and %s rest", t.QpColdHold, t.QpColdRest, t.QpWarmRounds, t.QpWarmHold, t.QpWarmRest)
 	case "desktop.audit", "desktop.settings":

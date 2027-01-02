@@ -1,9 +1,9 @@
 // Materialize a separate application. No native library, OS grants or production profile.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { listDemoSceneDefinitions } from "../../expo/src/engine/demoScenes";
-import { DEMO_NEARBY_LABEL, DEMO_NEARBY_PEERS, demoNearbyDevice } from "../../expo/src/engine/demoNearby";
-import { resolveDemoSeedForScene } from "../../expo/src/engine/demoSeed";
+import { listDemoSceneDefinitions } from "../demo/demoScenes";
+import { DEMO_NEARBY_LABEL, DEMO_NEARBY_PEERS, demoNearbyDevice } from "../demo/demoNearby";
+import { resolveDemoSeedForScene } from "../demo/demoSeed";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, "build", "demo");
@@ -22,7 +22,7 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, ets), { recursive: true });
 for (const path of ["AppScope", "hvigor", "hvigorfile.ts", "build-profile.json5", "oh-package.json5",
   "entry/hvigorfile.ts", main + "/resources", ets + "/pages"]) copy(path);
-for (const name of ["Engine", "Cards", "Nearby", "Components", "Preferences", "Devices", "HistoryDock", "QuickActions", "WordPicker", "HistorySearch", "RecordContent", "RecordView"]) copy(ets + "/" + name + ".ets");
+for (const name of ["Engine", "Cards", "Nearby", "Components", "Preferences", "SupportReports", "Devices", "HistoryDock", "QuickActions", "WordPicker", "HistorySearch", "RecordContent", "RecordView"]) copy(ets + "/" + name + ".ets");
 copy("demo/Provider.ets", ets + "/Provider.ets");
 copy("demo/EntryAbility.ets", ets + "/entryability/EntryAbility.ets");
 copy("demo/Scenes.ets", ets + "/pages/Scenes.ets");
@@ -62,4 +62,4 @@ for (const { id } of scenes) {
 }
 const catalog = scenes.map(({id, description, category}) => ({id, description, category}));
 write(main + "/resources/rawfile/catalog.json", catalog);
-console.log("Prepared", ids.size, "Expo scenes");
+console.log("Prepared", ids.size, "HarmonyOS scenes");

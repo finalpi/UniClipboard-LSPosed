@@ -90,6 +90,9 @@
 "Off" = "Off";
 "Offline" = "Offline";
 "Online" = "Online";
+"Connecting" = "Connecting";
+"No connection" = "No connection";
+"Unknown" = "Unknown";
 "Open Settings" = "Open Settings";
 "Open Shortcuts" = "Open Shortcuts";
 "Pairing code" = "Pairing code";
@@ -101,7 +104,7 @@
 "Place the QR code inside the frame" = "Place the QR code inside the frame";
 "Port" = "Port";
 "Port unavailable" = "Port unavailable";
-"Preview truncated" = "Preview truncated";
+"Preview truncated" = "Only part of the text is shown. Counts are for the preview.";
 "Privacy policy" = "Privacy policy";
 "Read clipboard" = "Read clipboard";
 "Receipt unconfirmed" = "Receipt unconfirmed";
@@ -155,3 +158,4 @@
 "Use + to add text, a photo or a file." = "Use + to add text, a photo or a file.";
 "Waiting for approval" = "Waiting for approval";
 "Waiting for receipt" = "Waiting for receipt";
+"Select one item to copy or send." = "Select one item to copy or send.";

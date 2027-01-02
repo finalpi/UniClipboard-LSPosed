@@ -43,6 +43,8 @@ In normal mode, a new local copy prewarms Quick Panel silently in the background
 - **Hot cache**: Switch to **Hot cache** under **Settings → Quick Panel → Panel behavior → Background cache** to keep the process and background warm state ready for faster reopening.
 - **Privacy cleanup**: Both modes release the hidden window, history queries, preview caches, target app window info, and temporary clipboard resources after dismissal. Hot cache keeps only the minimal process state needed to open a new window and read history—never the previous clipboard content or paste target.
 
+On macOS 26 or later, Quick Panel, previews, and menus automatically use Liquid Glass. The background is more transparent in the light theme than in the dark theme. Dividers fade at both ends. If you turn on Reduce Transparency or Increase Contrast in System Settings, these windows use a solid background.
+
 The Actions menu matches the panel’s width. On supported Windows systems, the panel, preview and menus blur what’s behind them. Turning off transparency or enabling high contrast gives them a solid background.
 
 ![Windows Quick Panel with Ctrl and a number beside each result](/images/docs/core-features/quick-panel-overlay.png)
@@ -133,7 +135,7 @@ If you haven’t copied the item yet, use [Drop](./drop) to drag it directly to 
 
 In single-select mode, press `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows / Linux)—or choose **Send to…** in the **Actions** menu (`⌘K` / `Ctrl+K`)—to send the active item directly to other devices:
 
-- **Device list & online indicators**: Lists **All devices** at the top, followed by each paired remote peer with an online/offline status dot (offline peers remain selectable, for example when using [Hybrid Relay](./hybrid-relay)). The local device is never listed.
+- **Device list and online indicators**. Only other paired devices appear below **All devices**. A bright dot means online. A dim dot can mean the device is connecting, paused or offline. Open [Devices](./devices#read-device-connection-status) to check. You can still select an offline device. [Hybrid Relay](./hybrid-relay) can hold the item until the device reconnects.
 - **Full keyboard navigation**: Press `→` or `Enter` on **Send to…** in the **Actions** menu to open the submenu; use `↑`/`↓` and `Enter` to send, or press `←`, `Backspace`, or `Esc` to step back to the **Actions** menu (or close the picker when opened via shortcut).
 - Once Unic queues the send, Quick Panel closes and returns you to your previous app. If Unic can’t queue it, the panel stays open. Check the **send status** in the [Action Cue](./action-cue) at the bottom of the screen.
   - Green means Unic finished sending. [Hybrid Relay](./hybrid-relay) may still be holding the item for an offline device. Open the item in history to check delivery. If [local audit](./audit-log) was on before the send, you can also inspect the [per-device receipts](./audit-log#read-delivery-receipts-sent-does-not-mean-received).
@@ -199,7 +201,9 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
   - **Pinned capsule (Cue style)**: Anchored at the bottom center of the active screen for keyboard-only `Tab` + paste workflows, with clickable Previous / Next / Paste / Skip / Exit controls.
 - **How pasting works**:
   - **Temporary system Paste key** (on by default on macOS and Windows): While items are queued, press `⌘V` / `Ctrl+V` to paste the next card in order; native system paste restores immediately once the queue empties or exits.
-  - **Dedicated shortcut & button**: Turn off Paste key takeover in **Settings → Quick Panel → Floating Stack**. When off (and on Linux), use the dedicated paste shortcut (`⌃⇧⌘V` / `Ctrl+Alt+Shift+V`) or the bottom capsule **Paste** button.
+  - **Dedicated shortcut & button**: With Paste key takeover off in **Settings → Quick Panel → Floating Stack**, or on Linux, click **Paste** on the bottom capsule or use `⌃⇧⌘V` / `Ctrl+Alt+Shift+V` where supported.
+
+On **Wayland**, open **Settings → Shortcuts → Floating Stack (active session only)**. If Hyprland supports Lua shortcuts, you can edit the keys here. They work only while Floating Stack is open, without adding anything to your Hyprland config. If you see a note instead of shortcut fields, use the bottom control bar to navigate, paste and exit.
 
 On macOS, the floating cards and pinned capsule show `⌘V` while Unic takes over the system paste key. Otherwise, they show the first available dedicated paste shortcut. When the queue is empty, the card following your pointer shows the first available exit shortcut. Unic hides the hint if no shortcut is available for that action.
 
@@ -251,7 +255,7 @@ On Windows, keyboard focus moves to Quick Panel when a hold opens the regular pa
 
 When your history is empty, Quick Panel lists your opening shortcuts. On macOS, setup and the empty History page in the main window show only the first one. If it’s a hold, the hint includes the duration. Clearing all opening shortcuts hides the hint.
 
-Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
+In **Floating Stack (active session only)**, you can change these temporary shortcuts. Unic releases them when you exit Floating Stack.
 
 - **Previous** (`stack.prev`): defaults to `Shift+←`, `Shift+↑` (registered only while `>= 2` items are queued)
 - **Next** (`stack.next`): defaults to `Shift+→`, `Shift+↓` (registered only while `>= 2` items are queued)
@@ -305,7 +309,15 @@ The **Flip layout when opening upward** toggle in the same section (`desktop.qui
 <Tabs items={['macOS', 'Windows', 'Linux']}>
 <Tab value="macOS">
 
-Auto-paste requires **Accessibility** permission for Unic.
+Auto-paste requires **Accessibility** permission. Unic won’t request access when you open Quick Panel, position it near a text field, or just copy an item.
+
+If you press `Enter` or another paste shortcut without permission, Unic requests access. It leaves your clipboard unchanged and won’t paste automatically after you grant access.
+
+1. If Unic still needs permission, it opens **System Settings → Privacy & Security → Accessibility**. Turn on Unic.
+2. Return to your app and click where you want to paste.
+3. Reopen Quick Panel, select the item, and press `Enter` again.
+
+You can also grant access in advance.
 
 - During setup, click **Enable now** to open System Settings. Turn on Unic in the **Accessibility** list. If Unic is missing, drag its icon from the floating guide into the list. You can leave the guide open while you confirm with Touch ID or enter your password in the macOS prompt. After you grant permission, keyboard focus returns to Unic.
 - If you clicked **Not now**, check your permission status anytime in **Settings → Quick Panel** (checking status never triggers a system prompt).

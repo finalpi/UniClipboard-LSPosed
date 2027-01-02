@@ -1,19 +1,29 @@
 ---
 title: Diagnostics and Logs
-description: Learn what desktop reports include, check service status, view or export local logs, and manage telemetry.
+description: Learn what diagnostic reports include, check service status, view or export local logs, and manage telemetry.
 ---
 
 <Callout type="info">
-Contacting support? Follow the [illustrated guide](../help/export-diagnostic-logs) to share a report on Desktop or export logs on a computer or phone.
+Contacting support? Follow the [illustrated guide](../help/export-diagnostic-logs) to share a report or export logs on your computer or phone.
 </Callout>
 
-## Desktop diagnostic reports
+<span id="desktop-diagnostic-reports" />
 
-Open **Settings → Diagnostics & Privacy → Diagnostic files → Share report**. The window shows only a summary before upload. You confirm each upload separately, regardless of your [telemetry settings](#telemetry). Mobile and the CLI only export files.
+<span id="diagnostic-reports-on-desktop-and-iphone" />
+
+## Diagnostic reports on Desktop, Android and iPhone
+
+Unic shows a summary and asks you to confirm each upload. You can share a report with [telemetry](#telemetry) off.
+
+- On Desktop, open **Settings → Diagnostics & Privacy → Diagnostic files → Share report**.
+- On Android or iPhone, open **Settings → Diagnostic logs → Share report**.
+
+### Report contents and expiration
 
 - Unic selects startup, connection, transfer, and clipboard write events from the last 24 hours of local logs. This can include previously recorded debug events. Reports exclude the ZIP itself, hang snapshots, and local audit records.
+- On Android, diagnostic reports and ZIPs exclude [UI smoothness](../core-features/mobile#check-ui-smoothness) stats.
 - Each report can contain up to **10,000 events** and **4 MiB** of data. If the report reaches a limit or some records are incomplete, the summary may indicate that some records were omitted.
-- The summary expires after **5 minutes**. An uploaded report expires after **7 days**. See [report privacy](../core-features/privacy-and-security#desktop-diagnostic-reports).
+- The summary expires after **5 minutes**. An uploaded report expires after **7 days**. See [report privacy](../core-features/privacy-and-security#diagnostic-reports-on-desktop-android-and-iphone).
 
 ## Service Status
 
@@ -35,6 +45,12 @@ If a send fails, search the local logs for `sync.peer_send` and check `stage` an
 
 - `submission` means the iOS keyboard or share sheet couldn’t queue the transfer.
 - `failure` means a transfer to one device failed or the device declined it. For `lan_unreachable`, check the network and [LAN Direct approval](../core-features/devices#enable-lan-direct-for-paired-devices) on both devices.
+
+If a send takes a long time to start, look for `stage=route` in `sync.peer_send`. The `route` field shows the selected path. Times are in milliseconds. A skipped step may have no timing.
+
+- `lan_ms` is the total time spent checking LAN Direct. If `lan_result=no_candidate`, no LAN connection qualified for this send.
+- `lan_network_ms` measures the wait for a LAN reply. `lan_db_wait_ms` measures the wait for the local database. `lan_auth_ms` covers the rest of the permission check. All three are included in `lan_ms`.
+- `fallback_ms` measures the switch to another route, including the new permission checks.
 
 To investigate duplicate items or Handoff sync, search the local logs for these two entries. Unic excludes them from telemetry. They contain no clipboard content, file names, or device identifiers.
 
@@ -120,9 +136,9 @@ Local audit and performance sampling are off by default and configured separatel
 
 ## Telemetry
 
-By default, Unic sends logs (`warn` and above), metrics, a 1% sample of traces, and anonymous analytics. If Unic crashes while analytics is on, it may send a [sanitized crash report](../core-features/privacy-and-security#telemetry--diagnostics) the next time it starts.
+By default, the desktop app sends logs (`warn` and above), metrics, a 1% sample of traces, and anonymous analytics. If Unic crashes while analytics is on, it may send a [sanitized crash report](../core-features/privacy-and-security#telemetry--diagnostics) the next time it starts.
 
-Unic uses a separate random identifier for analytics and excludes it from logs and metrics. F-Droid builds disable uploads by default. You can still export local diagnostic logs.
+Unic uses a separate random identifier for analytics and excludes it from logs and metrics. Mobile apps only upload telemetry if you agree. F-Droid does not upload telemetry. You can still export local diagnostic logs.
 
 On Desktop, open **Settings → Diagnostics & Privacy**. Turn off **Anonymous analytics** to stop sending usage events, error reports, and crash reports. To stop all telemetry, turn off **Send usage data and diagnostics**.
 

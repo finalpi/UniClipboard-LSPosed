@@ -32,6 +32,7 @@ private struct TokenFrames: PreferenceKey {
 }
 
 struct WordPicker: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
@@ -111,23 +112,30 @@ struct WordPicker: View {
         Button {
           dismiss()
         } label: {
-          Glyph("chevron-left", 22).frame(width: 44, height: 44).floatingGlass()
-        }.accessibilityLabel("Back")
+          Glyph("chevron-left", 22).controlTarget().floatingGlass()
+        }.accessibilityLabel("Back").accessibilityIdentifier("word-picker-back")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.action, "words-back"))
+#endif
         Spacer()
         Text(ux("history.menu.selectText")).font(.headline)
         Spacer()
         Button(ux(selected.count == pieces.count ? "history.wordPicker.deselectAll" : "common.action.selectAll")) {
           update(selected.count == pieces.count ? [] : Set(pieces.indices))
-        }.font(.system(size: 16, weight: .semibold)).padding(.horizontal, 16).frame(height: 44).floatingGlass()
+        }.font(.callout.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44).floatingGlass()
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.action, "words-all"))
+#endif
       }
-      Picker("", selection: $characters) {
+      Picker(ux("history.menu.selectText"), selection: $characters) {
         Text(ux("history.wordPicker.granularity.word")).tag(false)
         Text(ux("history.wordPicker.granularity.char")).tag(true)
-      }.pickerStyle(.segmented).frame(width: 168).frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: characters) { _ in split() }
-      Text(["tap", "swipe", "hold"].map { ux("history.wordPicker.hints." + $0) }.joined(separator: " · "))
-        .font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+      }.pickerStyle(.segmented).frame(width: typeSize.isAccessibilitySize ? nil : 168)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onValueChange(of: characters) { _ in split() }
       ScrollView {
+        Text(["tap", "swipe", "hold"].map { ux("history.wordPicker.hints." + $0) }.joined(separator: " · "))
+          .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         if truncated {
           Text(ux("history.wordPicker.truncated", ["count": "2000"])).font(.footnote).foregroundStyle(.secondary)
         }
@@ -140,6 +148,9 @@ struct WordPicker: View {
                 .background(chosen ? Color.ink : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }.accessibilityAddTraits(chosen ? .isSelected : [])
               .accessibilityIdentifier("word-picker-token-\(index)")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.action, "word-\(index)"))
+#endif
               .simultaneousGesture(LongPressGesture(minimumDuration: 0.25, maximumDistance: 10).onEnded { _ in
                 guard start == nil else { return }
                 held = index
@@ -152,9 +163,9 @@ struct WordPicker: View {
                 value: [index: geo.frame(in: .named("words"))]) })
           }
         }
-        .coordinateSpace(name: "words")
+        .namedSpace("words")
         .onPreferenceChange(TokenFrames.self) { frames = $0 }
-        .onChange(of: dragging) { if !$0 { start = nil; held = nil; vertical = false } }
+        .onValueChange(of: dragging) { if !$0 { start = nil; held = nil; vertical = false } }
         .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("words"))
           .updating($dragging) { _, value, _ in value = true }
           .onChanged { drag in
@@ -173,7 +184,11 @@ struct WordPicker: View {
           }.onEnded { _ in start = nil })
         .padding(.top, 10)
       }
-      tray.animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86), value: expanded)
+      if typeSize.isAccessibilitySize {
+        ScrollView { tray.padding(.bottom, 20) }
+      } else {
+        tray.animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86), value: expanded)
+      }
     }
     .padding(.horizontal, 16).buttonStyle(.plain).background(Color.page.ignoresSafeArea())
     .toolbar(.hidden, for: .navigationBar)
@@ -190,7 +205,7 @@ struct WordPicker: View {
   private var tray: some View {
     VStack(alignment: .leading, spacing: 14) {
       Button { expanded.toggle() } label: {
-        Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(maxWidth: .infinity, minHeight: 22)
+        Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(maxWidth: .infinity, minHeight: 44)
           .contentShape(Rectangle())
       }.accessibilityIdentifier("word-picker-grip")
         .accessibilityLabel(ux(expanded ? "history.wordPicker.collapsePreview" : "history.wordPicker.expandPreview"))
@@ -200,14 +215,14 @@ struct WordPicker: View {
       if expanded {
         Picker(ux("history.wordPicker.joinLabel"), selection: $joinMode) {
           ForEach(["original", "space", "newline"], id: \.self) { Text(ux("history.wordPicker.join." + $0)).tag($0) }
-        }.pickerStyle(.segmented).onChange(of: joinMode) { _ in update(selected) }
+        }.pickerStyle(.segmented).onValueChange(of: joinMode) { _ in update(selected) }
       }
       Text(
         ux(
           selected.isEmpty ? "history.wordPicker.noneSelected" : "history.wordPicker.summary.charsOnly",
           ["count": "\(preview.count)"])
       )
-        .font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
       TextField(ux("history.wordPicker.placeholder"), text: $preview, axis: .vertical)
         .lineLimit(expanded ? 3...6 : 1...1).padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 16))
       HStack(spacing: 10) {
@@ -215,10 +230,11 @@ struct WordPicker: View {
           var components = URLComponents(string: "https://www.google.com/search")
           components?.queryItems = [.init(name: "q", value: preview)]
           if let url = components?.url { UIApplication.shared.open(url) }
-        } label: { Image(systemName: "globe").frame(width: 50, height: 50).floatingGlass() }
+        } label: { Image(systemName: "globe").frame(width: 50, height: 50).contentShape(Rectangle()).floatingGlass() }
           .accessibilityLabel(ux("history.wordPicker.webSearch"))
-        ShareLink(item: preview) { Glyph("share", 22).frame(width: 50, height: 50).floatingGlass() }
-          .accessibilityLabel("Share")
+        ShareLink(item: preview) {
+          Glyph("share", 22).frame(width: 50, height: 50).contentShape(Rectangle()).floatingGlass()
+        }.accessibilityLabel("Share")
         primary(ux("common.action.copy"), id: "word-picker-copy") {
           state.perform { try await state.host.copyLocalText(preview); dismiss() }
         }

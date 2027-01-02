@@ -1,6 +1,6 @@
 ---
 title: Mobile (iOS & Android)
-description: Use Unic on iPhone, iPad, and Android—iOS keyboard sync, Share Sheet, and Shortcuts, plus Android background clipboard access, file sharing, and migration.
+description: Use the Unic keyboard and Share Sheet on iPhone and iPad, or set up background sync and send files from Android.
 ---
 
 The Unic mobile app (iOS and Android) embeds the full sync engine with a local database right on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted connections.
@@ -9,20 +9,15 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 
 - **Local History & Search**: Browse text, links, images, files, and folders (up to 200 items in the folder viewer) with keyword search, tag filters, and multi-select. When you copy or receive [the same content](./history-and-search#copying-or-receiving-the-same-content-again) again, the history list and iOS keyboard show the latest recording time for the existing item.
 - **Send Directly**: Tap the bottom `+` menu to take a photo, pick images from your photo library, or select files from the system document picker.
-  - On Android, if a device disconnects while you use **Photo library**, stay on the Unic home screen after choosing a photo. If Unic saves the photo but finds no available device, it can wait up to 30 seconds. It only waits for devices connected before you opened the library. It tries sending once to those that reconnect with file sync still enabled.
-  - Tap **Cancel**, leave the home screen, or switch apps to stop waiting. The photo stays in your history. If you see **Saved on this device. Not sent.**, tap **Send to** to choose a device. Once the file arrives on Windows, [copy the picture or the original file from history](./history-and-search#browse--restore).
-- Open **Devices → Add Device** and select the [nearby device](./devices) matching the other device’s 4-digit label. Compare the full fingerprint on both devices. On iOS, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Confirm on the other device too.
-  - If the other device is missing, look under **Can’t find a nearby device? Try another way to connect**. Tap **Scan pairing QR code** or **Enter 6-digit code**. To enter the code on the other device instead, tap **Show This Device’s Code**.
-  - On Android, opening **Devices → Scan QR** or canceling a scan won’t pause sync with paired devices. If you return to the phone’s home screen while scanning, Unic follows your background sync settings.
-  - To limit sync to your local network, choose **Access → Local network** on iOS or **Advanced → LAN Direct only** on Android.
-  - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Online** on iOS or **Connected** on Android if any approved path is connected with automatic sync on.
-  - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
+  - On Android, find the new item in **Clipboard**. To choose a recipient, open the item and tap **Send to**. When a photo arrives on Windows, you can [copy the picture or the original file from history](./history-and-search#browse--restore).
+- **Pair devices**. Open **Devices → Add device** to discover nearby devices, scan a QR code, or use a pairing code. Compare the full fingerprint on both devices before you approve. On iOS, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Follow the [pairing steps for your device](./devices).
 - Devices already paired through Tailcat can [invite you to enable LAN Direct](./devices#enable-lan-direct-for-paired-devices). Keep Unic in the foreground and check **Devices** for requests. In the device details, you can toggle automatic sync separately for the local network and Tailcat.
 - **Save images and files**. On iOS, open the item and tap the down arrow. Save image entries to Photos and videos or other files to Files. On Android, long-press a card or tap **More** in details. Choose **Save to gallery** for a single image or video, or **Save file** for other files.
-- Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan), set a storage limit or [import v1 history](../migration/v1-to-v2). Export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
+- Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan) or set a storage limit. On iOS you can also [import v1 history](../migration/v1-to-v2).
+- Open **Settings → Diagnostic logs** on [Android](../help/export-diagnostic-logs#report-sync-issues-on-android) or [iPhone](../help/export-diagnostic-logs#share-a-report-on-iphone) to share a report ID with support. For a ZIP file, choose **Share diagnostic ZIP** on Android or [Export diagnostic bundle](../help/export-diagnostic-logs#clipboard-does-not-sync-on-iphone) on iPhone. Both options work with [telemetry](./privacy-and-security#how-to-turn-off-telemetry) off.
 - **Cloud & Hybrid Relay**
-  - Sign in to Unic Cloud under **Settings → Cloud Services**. On iPhone or iPad, tap **Enable Cloud Relay** to use official [Hybrid Relay](./hybrid-relay).
-  - To run your own relay, go to **Settings → Advanced network → Hybrid Relay** and tap **[Self-hosting guide](./self-hosting-relay)**. Once your relay is ready, enter and save the **Server URL**, then turn on **Enable Hybrid Relay**.
+  - On iPhone or iPad, sign in under **Settings → Cloud Services**, then tap **Enable Cloud Relay**. On Android, open **Settings → Account → Sign in with browser**. See [Hybrid Relay](./hybrid-relay) for offline delivery.
+  - On iOS, open **Settings → Advanced network → Hybrid Relay** to set a custom server URL. On Android, open **Settings → Advanced network** to check relay status and find the [self-hosting guide](./self-hosting-relay).
   - If you switch apps or lose your connection while Unic renews your session, reopen Unic when you’re back online. It can finish renewing your session automatically.
   - If your account under **Settings → Cloud Services** shows **Sign in again**, tap the account and choose **Sign in again**. Choosing **Sign out** stops official Hybrid Relay on this device.
 
@@ -33,6 +28,32 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
     className="w-[220px] rounded-2xl border shadow-sm"
   />
 </div>
+
+### Find received items
+
+On Android and iOS, **Other devices** shows items you received from other devices and [External Channels](../plugins/external-channels). After you unpair a device, you can still find its items as long as they remain in your local history.
+
+On iPad, windows at least 600 points wide only show filters for item types. Narrow the window until the navigation bar moves to the bottom to access **Source**.
+
+In **Clipboard**, tap the search field.
+
+- **Browse without a keyword.** Tap **Other devices** under **By source** on Android or **Source** on iOS. You can then type a keyword to narrow the results.
+- **Already typed a keyword?** Choose **Source → Other devices** to filter the results without retyping it.
+- **Only want items from external channels?** On Android, choose **External source** from the search shortcuts or the **Source** menu.
+
+### Copy an image from a file
+
+On Android and iOS, you can paste a picture into a chat or document even if you received it as a file.
+
+1. Open **Clipboard** and tap an item that contains just one image file.
+2. On Android, tap **Copy**. TIFF files can show only a filename. On iOS, wait for the image preview, then tap **Copy**.
+3. Switch to an app that supports pasting images and tap **Paste**.
+
+On both platforms, the image must be at most 8192 pixels per side and 20 million pixels in total. If it exceeds either limit, Unic cannot copy it as an image. Android accepts files up to 128 MiB for conversion. On iOS, files larger than 32 MiB have no preview or **Copy** action. A preview alone does not guarantee support. For example, iOS can preview BMP files but cannot copy them as images.
+
+Unic copies PNG files directly and converts JPEG, TIFF, GIF, WebP, HEIC, and HEIF images to PNG. For TIFF, use an 8-bit image. Unic cannot convert 16-bit TIFF files. For animated GIFs and WebP images, Unic copies only the first frame. To keep the animation, share the original file.
+
+This action only updates the clipboard on this device. Unic keeps the original file without adding a new history item or syncing the copied image again.
 
 ### Share an image from your phone to your computer
 
@@ -50,9 +71,13 @@ On Android and iOS, Unic keeps files received through LAN Direct in the app. **T
 
 When you or [automatic cleanup](./history-and-search#auto-cleanup) remove the last history item linked to a file or folder, Unic removes its copy as soon as it’s no longer in use. Your saved copy stays where you put it.
 
-Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. The **App storage limit** (4 GiB by default) limits Engine-managed content, not the total disk usage of Unic. Files received through LAN Direct and kept in the private inbox, the app itself, database overhead and temporary previews or exports can add to the total outside that limit. If the app size is unavailable, Unic displays an estimate of local data instead.
+Open **Settings → Storage** to see how much space the app, files received over LAN, database, cache and other data use. On Android, a colored bar shows each category’s share. If Android can’t report the app size, the page shows **Local data** and a dash (—) next to **App**.
 
-Tap **Clean up temporary files** and confirm to remove previews, share and diagnostic exports older than 24 hours, and unused received files with no history items left. This keeps your history and saved copies. Received files still in use or being received are not removed. If cleanup cannot finish, some files may already have been removed; check the updated usage and try again later.
+Tap **App storage limit** to change how much space Unic can use for the content it manages. The default is 4 GiB. Files received over LAN and the app itself are outside this limit. Database overhead, temporary previews and exports also take up space, so the estimated total can exceed the limit.
+
+On Android, tap **Clean up temporary files** and then **Confirm**. Unic removes previews, expired exports and unused received files that no longer have a linked history item. Your history and saved copies stay in place.
+
+On iOS, tap **Clean up temporary files** and confirm to remove previews, share and diagnostic exports older than 24 hours, and unused received files with no history items left. Files being received or still in use stay in place.
 
 ### File and image sync notes
 
@@ -72,13 +97,13 @@ Scripts and automation tools can use the [HTTP API](../cli/external-clipboard-ap
 HTTP sends the token and clipboard data without encryption. For access from other devices, use a trusted network. Turn on **Local network** on iOS or set **Listen address** to `0.0.0.0` on Android. Both options expose the service on all network interfaces.
 </Callout>
 
-1. Open **Settings** in Unic. On iOS or iPadOS, tap **Extensions & permissions → External access**. On Android, tap **Extensions → External access**.
+1. Open **Settings** in Unic. On iOS or iPadOS, tap **Extensions & permissions → External access**. On Android, tap **External access**.
 2. Check **Allow reading** and **Allow writing**. Both are on by default. Turn off any permission your tool doesn’t need. Subscriptions require read access.
 3. For a tool on the same device, keep port `17420`. Leave **Local network** off on iOS. On Android, keep **Listen address** set to `127.0.0.1`.
 4. Tap **Show access token** on iOS or **Show or create token** on Android. Enter the token in your trusted tool’s Bearer token field, then hide it.
 5. Turn on **External access** on iOS or **Enable external access** on Android. Check for **Listening**. Have your tool send [`GET /ext/v1/health`](../cli/external-clipboard-api#verify-the-connection). A `200` response confirms the connection and token work.
 
-If Unic can’t listen, choose an unused port (`1–65535`) and update your tool to match. On iOS, tap **Save**, then **Refresh** to check the status. On Android, tap **Refresh status or retry**.
+If Unic can’t listen, choose an unused port (`1–65535`). On iOS, changing **Allow reading** or **Allow writing** keeps the number you typed in **Port**. Tap **Save** to apply the new port, then **Refresh** to check the status. On Android, tap **Refresh status or retry**. Update your tool to use the same port.
 
 Moving Unic to the background closes connections even with Android background auto-sync on. When you return, Unic tries to listen again using your saved settings. The keyboard, share extension, and Shortcuts can’t start the API.
 
@@ -86,22 +111,47 @@ If the token leaks, tap **Replace token** on iOS or **Rotate token** on Android 
 
 ## iOS Highlights
 
-In **Clipboard**, tap a grid card or list row to see its details. In a narrow window, details fill the screen. Tap the back arrow at the top left or swipe right from the left edge to return. You can tap another item right away, even while the animation finishes. If you cancel the swipe, the current details stay open.
+On iPhone, open **Clipboard** and tap **…** in the top right. Choose **List**, **Compact list**, or **Grid**. Swipe up on any item to see older entries. Swipe down to return to newer ones.
+
+In **Clipboard**, tap a card or list row to see its details. Long-press it to open the action menu. When details fill the screen, tap the back arrow at the top left or swipe right from the left edge to return. You can tap another item right away. Cancel the swipe to stay in details.
+
+- **Quick copy**. Double-tap a supported text or image item to copy it. If the text exceeds 4 MiB, copying the whole item or automatically copying incoming text leaves your clipboard unchanged.
+- **Open a link**. The **Open in browser** icon appears in details only when the entire text is a single valid HTTP or HTTPS URL.
+- **Work with several items**. **Share** and **Delete** apply to all selected items. To use **Copy** or **Send to**, select just one item.
+- **Find image files**. In search, choose **Type → Image** to include single image files that Unic can preview (up to 32 MiB). They still appear under **File**. You can [copy the image](#copy-an-image-from-a-file) or keep the original format by saving or sharing the file. Tap **Load more** to look for older images.
 
 When you switch from the **Clipboard** grid to **Devices** or **Settings**, Unic keeps the thumbnails that were on screen. When you return to **Clipboard**, those thumbnails don’t need to reload if the items and card widths are unchanged.
+
+### Import a photo from your library
+
+If you see filters on the left of **Clipboard** on iPad, tap **All** before importing. A filter such as **Text** hides both the loading indicator and the saved photo.
+
+On iPhone or iPad, tap **Clipboard → + → Photo library** and choose one photo. If you cancel without choosing a photo, nothing is added.
+
+While Unic imports the photo, look for a spinner on the first card in the grid or under **Today** in the list. Wait for the thumbnail or file details to appear before tapping the item. If the import fails, the loading card or row disappears.
+
+To check whether another device received the photo, open [**Clipboard → … → Transfers**](#5-live-transfer-progress--dynamic-island).
 
 ### Browse history on iPad
 
 - In a wide window, use the tabs at the top to switch between **Clipboard**, **Devices**, and **Settings**. In **Clipboard**, filter by type on the left. Tap a card to see details on the right.
 - In a narrower window, details open in a sheet. Narrow the window further and the tabs move to the bottom. Tap the remaining icon to expand a collapsed bar.
-- Double-tap a history card to copy it. To zoom in on an image, open its details, tap the image to view it full screen, then double-tap or pinch.
+- To zoom in on an image, open its details, tap the image to view it full screen, then double-tap or pinch.
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
-When you return to Unic, iOS may ask for permission to paste content copied in another app. This permission is separate from **Allow Full Access** for the keyboard.
+In Unic, open **Settings → Clipboard sync** to choose when to send and copy items.
 
-1. In Unic, open **Settings → Clipboard access** and tap **Show the prompt**.
-2. If **Paste from Other Apps** appears, you can choose **Allow** under **Settings → Apps → Unic → Paste from Other Apps**. On iOS 17 and earlier, find Unic in the main Settings list.
+- **Auto-send copied**. In **Settings → Sync**, turn on **Enable sync** and **Detect clipboard changes**. Then turn on **Auto-send copied**. When you return to Unic, it can read newly copied text or images and send them to paired devices. For other files, choose Unic in the source app’s Share menu. To choose when the main app reads the clipboard, turn off **Auto-send copied** and tap **Read** on Home when needed.
+- **Auto-copy received**. When this is on, incoming items replace what's on your clipboard. Turn it off to prevent the main app from replacing your clipboard.
+
+**The Unic keyboard has separate controls.** If you enabled **Allow Full Access**, the keyboard can read your clipboard when you open it. To stop automatic reads, also turn off **Settings → Keyboard → Auto-sync system clipboard** in Unic. Even with auto-sync off, incoming items can still replace the clipboard while the keyboard is open. To prevent this, turn off **Allow Full Access** for Unic in iOS keyboard settings.
+
+If iOS repeatedly asks for permission to paste, follow these steps. Paste permission is separate from **Allow Full Access** for the keyboard.
+
+1. Copy a short piece of non-sensitive text in another app.
+2. In Unic, open **Settings → Clipboard access** and tap **Show the prompt**. **Paste from Other Apps** appears in iOS Settings only after Unic requests permission to paste.
+3. Open **Settings → Apps → Unic → Paste from Other Apps** and choose **Allow**. On iOS 17 and earlier, find Unic in the main Settings list.
 
 ### 2. Unic Keyboard Extension (Works Offline, Optional Live Sync)
 
@@ -123,7 +173,9 @@ In the system keyboard list, tap **Unic** and turn on **Allow Full Access** to s
 <Step>
 ### Switch and Try It
 
-In a field that supports third-party keyboards, hold the globe key and choose **Unic**. In Unic, open **Settings → Keyboard** to check setup status and adjust key sounds and haptics.
+In Unic, open **Settings → Keyboard → Switch → Try the keyboard**. Hold the globe key and choose **Unic**. You can also adjust key sounds and haptics on this page.
+
+**Keyboard added** confirms installation only. **Full Access was detected recently** describes the last check. To verify the current setting, open **Settings → General → Keyboard → Keyboards → Unic** in iOS and check **Allow Full Access**.
 </Step>
 </Steps>
 
@@ -132,6 +184,16 @@ In a field that supports third-party keyboards, hold the globe key and choose **
 - **Full message**. The card shows a one-line preview. Tap the text to insert the whole message, including any text around a verification code.
 - **Just one detail**. The keyboard looks for verification codes, pickup codes, links and other details on your device. Tap a suggestion below the text to insert just that detail. Each card shows up to two suggestions.
 - **Pinned items**. **Pinned** shows up to 25 items. **All** combines the 50 most recent items with up to 25 pinned items and shows each item once. The keyboard displays up to 20 images across both groups.
+
+The keyboard checks the size of the text you want to insert. You don’t need to measure it yourself.
+
+| Text size (UTF-8) | What happens |
+| --- | --- |
+| Up to 256 KiB | The keyboard inserts the text immediately. |
+| Over 256 KiB and up to 1 MiB | The receiving app may pause. Tap **Continue Inserting** to proceed or the back arrow to cancel. |
+| Over 1 MiB | The keyboard leaves the field unchanged. Copy the item in the Unic app and paste it into the receiving app. |
+
+If the keyboard can’t load the full text, copy the item in the Unic app. On iPhone and iPad, history details show a notice above text longer than 2 MiB. The character and line counts then cover only the preview.
 
 #### Select part of a message
 
@@ -142,13 +204,21 @@ In a field that supports third-party keyboards, hold the globe key and choose **
 
 If a suggestion is missing, select the text manually. Cards check only the first 320 characters. The word picker checks the first 2,000 characters and shows up to 10 suggestions.
 
-To undo inserted text, suggestions or spaces, leave the cursor in place and tap **Undo** (the curved left arrow). Each tap undoes the most recent insertion. Moving the cursor, selecting text or switching fields clears the undo history. The keyboard disables Undo if it can’t confirm the insertion point.
+To undo inserted text, suggestions or spaces, leave the cursor in place and tap **Undo** (the curved left arrow). Each tap undoes the most recent insertion. Moving the cursor, selecting text or switching fields clears the undo history. Inserting more than 4 KiB at once also clears the undo history. The keyboard disables Undo if it can’t confirm the insertion point.
 
 With **Allow Full Access** on, long-press an image to preview it. Tap an image card to copy it, then paste into a field that supports images.
 
 #### Send to a device from the keyboard
 
 First [pair your devices](./devices) in Unic and turn on **Allow Full Access** for the keyboard.
+
+The **Sync** button in the keyboard sidebar shows the overall connection status. Unic checks devices each time you open the keyboard. Your local history can appear while the connection status is still unknown.
+
+- **Green dot** means at least one paired device is online. VoiceOver reads the number online. Open **Send to** to check a specific device.
+- **Spinning arrow** means Unic is connecting or refreshing the list after you tapped the button. Check the device status when it stops. Each device shows its own delivery result.
+- **Orange dot** means the device list is temporarily unavailable. If the button says **Retry**, tap it again later.
+
+To send an item, follow these steps.
 
 1. Open **All**. Swipe left on a text or image card or tap **…**. Tap the paper plane to open **Send to**.
 2. Check the item and device name. **Tapping a device immediately starts sending the entire history item.** Word selection only affects what you insert.
@@ -171,9 +241,9 @@ Unic preserves the format the source app shares for PNG, JPEG, TIFF, WebP, GIF, 
 3. Check the device name or count on the button, then tap it. Keep the sheet open to see each device’s result.
 4. Once delivery is confirmed, tap **Done** to return to the original app.
 
-You can select a device marked **Paired** even when it’s offline. **Relay available** means Unic has a Relay route. When available, **Retry failed transfers** resends only items eligible for retry to the affected devices.
+Before you send, **Connected** means the device is online. **Relay available** means Unic can use [Hybrid Relay](./hybrid-relay) even if the device is offline. You can still select a device marked **Offline**. When available, **Retry failed transfers** resends only items eligible for retry to the affected devices.
 
-Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there or open Unic manually.
+Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there. If **Retry failed transfers** appears, tap it to retry without sharing the items again.
 
 To add Unic to Favorites in the share sheet, follow the steps in **Settings → Share** in Unic.
 
@@ -188,7 +258,9 @@ When you share a history item, selected text or a [diagnostic bundle](../help/ex
 
 Both the keyboard and the share sheet check connections and receipts for each device separately. To use LAN Direct, connect both devices to the same local network and [approve LAN Direct](./devices#enable-lan-direct-for-paired-devices) on both. Connectivity also depends on iOS local network access, sync settings and network conditions.
 
-**Online**, **Connecting** and **Offline** on the keyboard show connection status. You can tap an offline device. If Unic needs to wait for a connection, it waits up to 30 seconds. Other devices can continue receiving items. The progress ring shows a percentage only when the transfer size is known.
+Before you send, **Send to** on the keyboard shows each device’s [connection status](./devices#read-device-connection-status). For **Paused**, check the sync switches. For **No connection path**, check approvals on both devices. **Unknown** (**Status unknown** in the share sheet) means Unic can’t yet tell whether the device is online.
+
+You can still tap an offline device. If Unic needs to wait for a connection, it waits up to 30 seconds. Other devices can continue receiving items. The progress ring shows a percentage only when the transfer size is known.
 
 | Keyboard | System share sheet | What it means and what to do |
 |---|---|---|
@@ -209,22 +281,24 @@ The **Sync to Unic** action requires Unic version 3.2.0 or later on your iPhone 
 
 1. Create a shortcut in Apple Shortcuts and add the built-in **Get Clipboard** action.
 2. Add Unic's **Sync to Unic** action right after it and make sure **Content** uses the clipboard output from the previous step.
-3. Choose a paired device in **Target Device**. Leaving it empty uses **Unic → Settings → Shortcuts → Default target device** (to send to every device, select **All paired devices** there and leave **Target Device** empty in the action).
+3. To send to just one device, select it in **Target Device**. If you leave it empty, Unic uses **Settings → Shortcuts → Sync target**. The default is **All paired devices**.
 </Step>
 <Step>
 ### Verify Receipt
 
-1. Keep the receiving device online and copy a fresh test string on the sender (such as `Unic Shortcuts test 01`; change the number each retry).
+1. Keep the receiving device online and copy some new test text on the sender.
 2. Run the shortcut and allow clipboard access if prompted.
-3. Open Unic history on the receiving device and confirm the exact string arrives. A **Synced** message on the sender can mean the send is queued—always verify in the receiver's history.
+3. Check the result. The shortcut shows **Synced** only after every target device confirms receipt. Open Unic on the receiving device and look for the new item in history.
 </Step>
 </Steps>
 
-If you see **Target device is unavailable**, Unic stops the send—check pairing status and select the target device again. If the text still does not arrive, check device connectivity or [Hybrid Relay](./hybrid-relay) settings and retry with a new test string.
+- If results differ, the shortcut shows a device count for each status. **Relay stored** means [Hybrid Relay](./hybrid-relay) has stored the encrypted item. If you see **Receipt unconfirmed**, check the receiving device’s history before resending.
+- **Nothing was sent** means Unic saved the item in local history only. Open it and tap **Send to** to choose a device.
+- If the selected device is unavailable or Unic can’t read the default target, the shortcut stops without sending to another device. Check pairing and select the target again.
 
 ### 5. Live Transfer Progress & Dynamic Island
 
-Open **Clipboard → … → Transfers** at the top right. During a transfer from **Send to**, you can also tap the sending bar at the bottom.
+Open **Clipboard → … → Transfers** at the top right, or tap the progress bar at the bottom while sending. This view also tracks transfers started when you take a photo, select photos or files, or sync the clipboard. Items saved only on this device don’t appear here.
 
 - **Send** shows progress and results for each device. If **Retry** appears, tap it to resend to that device.
 - **Receive** lists incoming items. If an item wasn’t copied automatically, tap **Copy** when available.
@@ -234,48 +308,74 @@ Open **Clipboard → … → Transfers** at the top right. During a transfer fro
 
 ## Android Highlights
 
-<div className="my-4 flex flex-wrap justify-center gap-6">
-  <img
-    src="/images/docs/core-features/android-clipboard-list.png"
-    alt="Android card-based clipboard history showing text, links, images, and files"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-  <img
-    src="/images/docs/core-features/android-sync-settings.png"
-    alt="Android Clipboard Sync and background settings screen"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-</div>
+### First-time setup
+
+1. Swipe through the three introductory screens and tap **Get started**, or tap **Skip** to go straight to setup.
+2. On **Help improve Unic**, choose **Not now** or **Share data**. Shared data excludes clipboard contents. You can change your choice in **Settings → Privacy**. The F-Droid version skips this step.
+3. On Android 14 or later, Unic looks for devices in **Nearby** first. Connect both devices to the same Wi-Fi. On an Android device that has already completed setup, open **Devices → Add device → Nearby**. On desktop or iOS, open **Devices → Add device**. Select the matching four-digit label on your phone.
+   - If the device doesn't appear, you're on different networks, or you use an older Android version, tap **Use cross-network sync** at the bottom. Connect both devices to the internet and scan a QR code or enter a six-digit code. You can also paste a one-time ticket or tap **Show my code**.
+   - For either method, compare the full fingerprints on both screens. Approve on both devices only if they match. You can also tap **Pair later** and [pair a device](./devices) from **Devices → Add device** when you're ready.
+4. Choose whether to allow notifications and ignore battery optimization, or tap **Skip**. To enable background sync, go to **Settings → Background** separately.
+5. On **All set**, tap **Start using Unic**. Next time, Unic opens your clipboard history directly.
+
+To see the guide again, open **Settings → Developer options → Replay setup**. Your devices stay paired. Leaving partway through keeps setup marked as complete. If you change your data sharing choice, Unic saves the new choice.
 
 ### Bottom Navigation and the Add Button
 
-When you scroll down in **Clipboard**, **Devices**, or **Settings**, the bottom bar collapses to show only the current tab’s icon.
+Use the bottom bar to switch between **Clipboard**, **Devices**, and **Settings**. Tap a tab or slide the selection to it and release.
 
-- To switch tabs, tap that icon or scroll up to expand the bar. The bar also expands when you return to the tab.
-- In **Clipboard**, the `+` button shrinks as the bar collapses. Tap the smaller `+` to open the add menu without expanding the bar first.
+When you scroll down in **Clipboard**, the bar collapses to the tab icon. Tap it or scroll back up to expand the bar. The `+` button still opens the add menu while the bar is collapsed.
 
-In wider windows, Unic shows a side navigation bar that stays visible as you scroll.
+Tap `+` in the bottom right and choose **Take photo**, **Photos**, **Choose file**, or **Upload clipboard**. While the menu is open, you can tap **Devices** or **Settings** to switch tabs. Tap **×** to close the menu.
+
+Tap **⋮** in the top right of **Clipboard**. Under **Layout**, choose **Grid**, **List**, or **Compact list**. Choose **Compact list** to see more items at once without image thumbnails.
+
+In **Clipboard**, tap a card to see its details or double-tap to copy it. To keep a card at the top, press and hold it, then tap **Pin**. Tap **Unpin** to undo this.
+
+To copy part of a text item, open its card and tap the **Select text** icon at the bottom. Choose **Words** or **Characters**, tap the parts you want, then tap **Copy**.
+
+To send the selected text to another device, tap **Send to**, edit the text, then tap the device. Unic preserves leading and trailing whitespace, including indentation and the final line break in code. You can’t send text made up entirely of whitespace.
+
+**Grid** and **List** show thumbnails for supported image files. To find a photo you received as a file, tap **Search → File**. For a picture you copied directly, choose **Search → Image**.
 
 ### Background Auto-Sync
 
-Open **Settings → Background**, turn on **Background auto-sync**, and grant the prompted permissions:
+Open **Settings → Background**, turn on **Background sync** at the top, and tap **Continue**. Allow notifications if Android asks. This enables **Receive in background**, **Send in background**, and **Persistent service notification**, even if you previously switched them off.
 
-- **Persistent service notification**: Recommended for better background reliability.
-- **Ignore battery optimization**: Prevents power-saving modes from stopping background sync.
-- **Continue background sync on mobile data**: Turn off to sync in the background on Wi-Fi only.
-- **Download from remote / Upload local clipboard**: Control background receive and send directions independently.
+Tap **Receive and send** to choose what syncs. If a background switch is dimmed, turn on **Background sync** and the matching automatic option first.
+
+- To receive in the background, turn on **Auto-copy received** and **Receive in background**.
+- To send what you copy in other apps, turn on **Auto-send copied** and **Send in background**. Tap **Continue** if prompted, then [set up background clipboard access](#background-clipboard-access-methods).
+
+Return to **Background** to adjust these options.
+
+- Keep **Persistent service notification** on to help Android keep Unic running. Use **System and display → Ignore battery optimizations** to open the Android power settings and allow Unic to run in battery saver.
+- Under **Sync network**, turn off **Use mobile data in the background** to pause background sync when your phone switches to mobile data. Sync resumes automatically when you reconnect to Wi-Fi.
+- To pause without losing your settings, tap **Pause** in Unic’s persistent notification. When you see **Temporarily paused** at the top of the page, turn on **Background sync** to resume with your previous options.
+
+With background sending enabled, Unic can automatically send new text or images you copy after sync resumes. It won’t automatically send anything you copied during the pause. If the item is still on your phone’s clipboard, tap **Clipboard → + → Upload clipboard**. If the text matches the last text Unic put on your clipboard, open the existing history item and tap **Send to** instead.
 
 ### Background Clipboard Access Methods
 
-Android prevents background apps from reading the clipboard directly. Go to **Settings → Background → Background reading** to choose a method (if you choose **Timed polling**, the settings row displays **Polling**):
+Unic prompts you to choose a method when you enable background sync. You can change it later in **Settings → Background → Background clipboard access**.
+
+Select a new method and tap the button at the bottom, such as **Switch to Shizuku**. Tap **Cancel** to discard your choice. To keep the method marked **Currently selected**, just close the sheet.
 
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|
-| **[Shizuku](https://shizuku.rikka.app/)** (Recommended) | Checks every second without an overlay, slowing to every 2 seconds after 30 seconds of no changes; also helps bypass clipboard blocks on systems like MIUI | Install, start, and grant Shizuku permission on the phone (typically needs restarting after reboot) |
-| **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must re-run after reinstalling) |
-| **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; may interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
+| **[Shizuku](https://shizuku.rikka.app/)** (recommended) | Checks every second without an overlay. After 30 seconds without changes, it checks every 2 seconds | Install and start Shizuku on your phone, then authorize Unic. You may need to restart Shizuku after rebooting |
+| **ADB events** | Usually reads when you copy. Unic may also check the clipboard once when background sync resumes | Requires overlay permission, USB debugging, and a computer. Run the permission command once per installation |
+| **Timed polling** (default) | No computer needed. Briefly takes focus every second, which can interrupt typing, dismiss the keyboard, or disrupt full-screen apps | Requires overlay permission. Best for a quick trial |
 
-After selecting Shizuku, **Ready** appears once the clipboard service connects. If you see **Clipboard service connection failed**, tap **Open Shizuku** and restart Shizuku; the page updates automatically once connected.
+If **Background clipboard access** shows **Setup required**, follow the prompt at the top of the page.
+
+- For **Shizuku**, tap **Set up** to start Shizuku or authorize Unic as prompted. Return to Unic and tap the **Refresh** icon at the top right. If prompted to remove a MIUI clipboard restriction, review the system setting before confirming.
+- For **Timed polling** and **ADB events**, tap **Set up**, allow Unic to display over other apps, then return to Unic.
+- For **ADB events**, also grant access to system logs. Tap **View steps**, enable USB debugging on your phone, and connect it to a trusted computer with a USB cable. Tap **Copy ADB command** on your phone. Run that command on the computer, then tap **Check permission** on your phone.
+
+Look for **Access configured** under **Background clipboard access**. If you still can’t send, check both sending switches under **Receive and send**.
+
+To capture codes from new text messages, open **Background → SMS codes** and turn on **Capture SMS verification codes**. After granting SMS permission, turn it on again to confirm. Keep **Auto-send copied** on. For background capture, also enable **Background sync** and **Send in background**. Captured codes can enter your history and sync to trusted devices.
 
 ### In-App Updates & F-Droid
 
@@ -285,7 +385,30 @@ After selecting Shizuku, **Ready** appears once the clipboard service connects. 
   - To try preview builds, back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to switch to `alpha` and check for updates immediately. This doesn’t enroll you in Google Play testing.
   - When an update is available, tap **Download (recommended)** or **Download from GitHub**. The dialog shows a progress bar right away and a percentage when available.
   - Tap **Hide progress** to keep downloading while you use Unic. You can check progress in **Settings → About**. To stop the download, tap the button showing the percentage, then tap **Cancel download**.
-- **[F-Droid](https://f-droid.org/) build**: Updates via F-Droid instead of the in-app updater, supports both QR code and 6-digit code pairing, keeps local diagnostic log export, and disables telemetry uploads by default.
+- **[F-Droid](https://f-droid.org/) build**: Get updates through F-Droid. This build supports QR and 6-digit code pairing and disables telemetry uploads by default.
+
+### Check UI smoothness
+
+If scrolling or switching screens feels choppy, you can compare screens in Unic to see where it happens.
+
+1. In Unic, open **Settings → Developer options** and scroll past **Transport policy** to **UI smoothness**.
+2. To isolate one action, tap **Reset stats** first. This clears the stats for every screen and leaves your transport policy unchanged. You’ll see “No samples yet” after a reset.
+3. Repeat the action that felt choppy, then return to **Developer options**. The numbers reflect the moment you opened the screen. Tap **Refresh stats** to update them while you stay there.
+4. Under **Stats by screen**, compare frame counts, hitch time per second, and the percentage of janky frames. Only screens with samples appear. **Device details** groups all devices together.
+
+Unic automatically measures the time between frames while the app is in the foreground, even when idle. Sampling pauses in the background. The stats stay in memory on your device and disappear when the app process ends.
+
+#### Reading the numbers
+
+| Metric | Meaning |
+| --- | --- |
+| Refresh rate · Frame budget | The budget is the time available for each frame. At 60 Hz, that’s about 16.67 milliseconds. |
+| Janky frames | The percentage of frames that took more than 115% of the frame budget. |
+| Hitch time per second | Unic adds up the time janky frames spent over budget and averages it over the seconds sampled. Higher values mean longer delays per second. |
+| Frozen frames | The number of frames that took more than 700 milliseconds. Unic excludes gaps of 2 seconds or more from all stats. |
+| Frame time P95 / P99 | Unic uses up to 512 of the most recent frames. At least 95% took no longer than P95 and at least 99% took no longer than P99. |
+
+Frame counts, the percentage of janky frames, and hitch time per second cover the whole session since launch or the last reset.
 
 ## Background Suspension & Offline Delivery
 

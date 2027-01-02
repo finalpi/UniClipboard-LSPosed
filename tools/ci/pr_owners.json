@@ -1,4 +1,17 @@
 {
+  "app/desktop/internal/desktopui/internal/devices": {
+    "inputs": ["app/ios/Tests/"]
+  },
+  "tools/bench/internal/mobilebench": {
+    "builds": ["e2e/ios-sync-latency/lab", "e2e/mobile-to-desktop/derp"],
+    "inputs": [
+      "tools/release/mobile.py", ".github/workflows/release-ios.yml", ".github/workflows/release-android.yml",
+      "app/mobile/e2e/perf/",
+      "app/mobile/e2e/fixtures/perf/",
+      "e2e/mobile/device.mjs", "e2e/mobile/source.mjs", "e2e/mobile/bun.lock",
+      "tools/bench/build-ios-welcome.sh", "tools/bench/build-android-home.sh"
+    ]
+  },
   "tools/formalcheck": {
     "inputs": [
       "formal/", "docs/exec/0078-lan-invite-review.md", "e2e/invitations.py"
@@ -103,6 +116,7 @@
       "app/service/cmd/unicd/",
       "internal/nativeboard/",
       "bindings/mobile/",
+      "e2e/mobile/d5/",
       "bindings/go.mod",
       "bindings/go.sum",
       "engine/internal/receive/part_memory_test.go",

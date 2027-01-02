@@ -2,7 +2,7 @@
 
 - **Status** — Desktop scope accepted. Native acceptance remains open.
 - **Date** — 2026-12-31
-- **Scope** — Desktop on macOS, Windows and Linux. Mobile remains out of scope.
+- **Scope** — Desktop on macOS, Windows and Linux. The iOS extension is covered by the [living contract](../../contracts/observability-contract.md#ios-support-reports).
 
 ## Desktop adoption on 2026-12-31
 
@@ -11,7 +11,7 @@ and the [deployed service contract](https://github.com/UniClipboard/uc-cloud/blo
 The original proposal below records the design alternatives. The following
 decisions supersede its corresponding sections.
 
-- Offer the action in Desktop settings and on startup failure. Preserve all
+- Offer **Share report** in Desktop Diagnostics & Privacy and on startup failure. Preserve all
   existing local exports. Show a short confirmation summary without an
   event viewer. Defer all Mobile changes.
 - Use POST, GET and DELETE on the same owner path. Do not ship support
@@ -29,7 +29,9 @@ decisions supersede its corresponding sections.
 
 ### Decision
 
-Add **Share with support** beside **Export diagnostic logs**. After one
+The original design called this action **Share with support**. The
+[current Desktop action](../../contracts/observability-contract.md#desktop-support-reports)
+is **Share report**. The proposal placed it beside **Export diagnostic logs**. After one
 confirmation, return a short `reportId`. A user can paste that ID into an
 issue or chat without attaching a file. A support Agent can look up that report
 with an authenticated, report-specific grant. The ID alone grants no access.
@@ -38,7 +40,7 @@ with an authenticated, report-specific grant. The ID alone grants no access.
 
 Today [Desktop](../../../app/desktop/cmd/unic-desktop/diagnostics_actions.go)
 opens a save dialog. [iOS](../../../app/ios/Unic/RootSettings.swift)
-opens the system share sheet. [Android](../../../app/expo/src/screens/settings/android/DiagnosticsSection.tsx)
+opens the system share sheet. [Android](https://github.com/UniClipboard/UniClipboard/blob/c3158237900225c2d9190f1fb98699aff2da57b7/app/expo/src/screens/settings/android/DiagnosticsSection.tsx)
 also supports saving a document. The [issue form](../../../.github/ISSUE_TEMPLATE/bug_report.yml)
 asks for a file. All three flows end before support can confirm receipt.
 
@@ -56,7 +58,10 @@ and keep the ZIP available for local inspection.
 
 ## What the user sees
 
-1. Open **Diagnostics** and choose **Share with support**. Prepare a snapshot
+The following flow describes the proposal. For the current labels and
+confirmation summary, see [Share report](../../contracts/observability-contract.md#report-contents-and-delivery).
+
+1. Open **Diagnostics** and choose the proposed **Share with support** action. Prepare a snapshot
    locally. Show the recipient, time range, record count, size, omitted data
    and a local preview. An empty snapshot offers local export or instructions
    for reproducing the problem. It sends nothing.
@@ -120,7 +125,7 @@ snapshot. A public issue needs no diagnostic attachment.
 
 ## Report v1
 
-Use the [v1 JSON Schema](../../../app/desktop/internal/desktopapp/reports/report.schema.json). The root
+Use the [v1 JSON Schema](../../../internal/supportreports/report.schema.json). The root
 validates the upload. Its `$defs` contain `Report`, `Receipt`, `ReadRequest`,
 `ReadPage` and `Error`. Enforce byte limits and reject duplicate keys before
 schema validation. Check timestamps, field combinations and cross-response

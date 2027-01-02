@@ -1,4 +1,4 @@
-import { androidExitRecord, androidFixtureAccess, driverSession, failureDeviceStatus, shell, waitForEmulator } from "../../../e2e/mobile/device.mjs";
+import { androidExitRecord, androidFixtureAccess, driverSession, failureDeviceStatus, runIOSPixelScenes, shell, waitForEmulator } from "../../../e2e/mobile/device.mjs";
 import { readBuildSource, sourceIdentity } from "../../../e2e/mobile/source.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -26,7 +26,7 @@ const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
 const shellFlows = ["shell", "search", "selection", "developer-transport"];
 const nativeSuites = ["live", "v1", "migration"];
-const suiteNames = ["gestures", "tablet", "external", "shell", "account", "transfer-demo", ...nativeSuites, "native"];
+const suiteNames = ["pixels", "gestures", "tablet", "external", "shell", "account", "transfer-demo", ...nativeSuites, "native"];
 if (args.length === 1 && args[0] === "--list") {
   console.log(JSON.stringify({ suites: suiteNames, shellFlows, nativeSuites }));
   process.exit(0);
@@ -54,7 +54,7 @@ if (
 const driver = join(dirname(flowRunner), "node_modules/.bin/agent-device");
 const appId = shell[options.platform];
 const suite = options.suite ?? (options.platform === "ios" ? "native" : "shell");
-const isolatedIOS = suite === "tablet" || suite === "gestures";
+const isolatedIOS = suite === "tablet" || suite === "gestures" || suite === "pixels";
 if (isolatedIOS && options.platform !== "ios") throw new Error("This suite requires an iOS simulator");
 if (!suiteNames.includes(suite)) throw new Error("Unknown E2E suite");
 if (suite === "transfer-demo" && options.platform !== "ios") throw new Error("Transfer demo requires iOS");
@@ -200,6 +200,10 @@ try {
       ["simctl", "install", options.device, artifact],
       "install",
     );
+    if (suite === "pixels") {
+      await command("python3", ["-B", join(dirname(flowRunner), "ios_gate/coverage.py"),
+        join(output, "interactions.json")], "ios-interaction-scope");
+    }
     if (isolatedIOS || suite === "external" || suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
   } else {
     if (!artifact.endsWith(".apk") || !/^emulator-\d+$/.test(options.device))
@@ -263,7 +267,7 @@ try {
         "--device", options.device,
         "--flow", flow,
         "--output", flowOutput,
-        ...(options["record-video"] || isolatedIOS ? ["--record-video"] : []),
+        ...(options["record-video"] || (isolatedIOS && suite !== "pixels") ? ["--record-video"] : []),
       ],
       stageName,
       { APP_ID: appId, ...env },
@@ -441,7 +445,7 @@ try {
         asApp(["mkdir", "-p", files, `${base}/cache`]);
         asApp(["tar", "--no-same-owner", "-xf", "-", "-C", files], { input });
         asApp(["mv", `${files}/temp_files`, `${base}/cache/temp_files`]);
-        const launchArgs = [...shell, "am", "start", "-W", "-n", `${appId}/.MainActivity`];
+        const launchArgs = [...shell, "am", "start", "-W", "-n", `${appId}/app.uniclipboard.engine.HomeActivity`];
 
         async function verifyImport(stage, expected) {
           if (asApp(["sha256sum", source]).split(/\s+/)[0] !== manifest.android.db_sha256)
@@ -479,7 +483,8 @@ try {
     } else if (suite === "transfer-demo") {
       await runFlow("ios-transfer-demo-e2e");
     } else {
-      const flows = suite === "gestures" ? ["ios-native-history", "ios-list", "ios-settings"]
+      const flows = suite === "gestures" ? ["ios-native-history", "ios-list", "ios-history-actions", "ios-settings", "ios-keyboard", "ios-inbox-recovery", "ios-history-scroll"]
+        : suite === "pixels" ? ["live-setup", "ios-pixels"]
         : suite === "tablet" ? ["live-setup", "ios-tablet"]
         : suite === "external" ? ["live-setup", "external-access"]
         : suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
@@ -553,7 +558,7 @@ try {
             }
           } else {
             await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
-            const args = [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"];
+            const args = [...shell, "am", "start", "-W", "-n", appId + "/app.uniclipboard.engine.HomeActivity"];
             if (name === "android-pair-scan") args.push("--es", "UNIC_E2E_EMPTY_SCANNER", "1");
             const launch = await command("adb", args, name + "-launch");
             if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not start the test app");
@@ -561,7 +566,7 @@ try {
         }
         if (options.platform === "android" && (name === "live-history" || name === "live-history-batch-delete")) {
           const text = name === "live-history" ? "Unic Mobile E2E" : "Unic Mobile Delete E2E";
-          await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' -n ${appId}/.MainActivity`], `${name}-seed-share-intent`);
+          await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' -n ${appId}/app.uniclipboard.engine.HomeActivity`], `${name}-seed-share-intent`);
         }
         if (name === "live-history-delete") {
           const adb = ["-s", options.device];
@@ -591,7 +596,7 @@ try {
             const launch = await command("adb", [
               ...adb, "shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "image/png",
               "--grant-read-uri-permission", "-d", uri, "--eu", "android.intent.extra.STREAM", uri,
-              "-n", `${appId}/.MainActivity`,
+              "-n", `${appId}/app.uniclipboard.engine.HomeActivity`,
             ], "seed-image-share-intent");
             receipt.imageShareStatus = launch.match(/^Status: (ok|timeout|error)$/m)?.[1] ?? "unknown";
             if (receipt.imageShareStatus !== "ok") throw new SuiteError("Android Emulator could not share the history image fixture");
@@ -603,6 +608,28 @@ try {
             ).then(() => true, () => false);
           }
           if (!receipt.historyImageRemoved) throw new SuiteError("Android history image cleanup failed");
+        } else if (name === "ios-pixels") {
+          const appearance = (...args) => command("xcrun",
+            ["simctl", "ui", options.device, "appearance", ...args], "ios-appearance");
+          const original = await appearance();
+          if (!["light", "dark"].includes(original)) throw new SuiteError("Unknown iOS appearance");
+          try {
+            for (const theme of ["light", "dark"]) {
+              await appearance(theme);
+              const stage = name + "-" + theme;
+              await runFlow(name, stage, { PIXEL_OUTPUT: join(output, stage) });
+            }
+            await runIOSPixelScenes(options.device, join(output, "scenes-seed"), true);
+            for (const theme of ["light", "dark"]) {
+              await appearance(theme);
+              await runFlow("ios-detail-return", "ios-detail-return-" + theme);
+              await runIOSPixelScenes(options.device, join(output, "scenes-" + theme));
+            }
+          } finally {
+            await appearance(original);
+          }
+          await command("python3", [join(dirname(flowRunner), "ios_pixels.py"), output], "ios-pixel-laws");
+          receipt.pixels = JSON.parse(readFileSync(join(output, "pixels.json"), "utf8"));
         } else {
           await runFlow(name);
         }

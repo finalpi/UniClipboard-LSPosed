@@ -88,6 +88,33 @@ internal object DirectClipboardEnhancer {
   }
 
   /**
+   * Seeds `observedClipboardVersion` once when headless `:sync` starts or enters background
+   * with Direct mode already persisted, preventing `allowWrite` from deferring incoming
+   * syncs against a `null` baseline.
+   */
+  fun seedBaselineIfNeeded(
+    app: Context,
+    observedVersion: String?,
+    readClipboard: () -> Pair<AndroidClipSnapshot, String?>,
+    onEmptyBaseline: () -> Unit,
+    onBaselineSnapshot: (AndroidClipSnapshot, String) -> Unit,
+  ) {
+    if (!isActive(app) || observedVersion != null) return
+    val (snapshot, version) = runCatching { readClipboard() }.getOrElse { return }
+    if (version == EMPTY_CLIPBOARD_VERSION) {
+      consecutiveNullCallbacks.set(0)
+      lastDirectVersion = EMPTY_CLIPBOARD_VERSION
+      onEmptyBaseline()
+      Log.i(TAG, "Direct background baseline seeded (empty)")
+    } else if (version != null && snapshot !is AndroidClipSnapshot.Empty) {
+      consecutiveNullCallbacks.set(0)
+      lastDirectVersion = version
+      onBaselineSnapshot(snapshot, version)
+      Log.i(TAG, "Direct background baseline seeded (${snapshot.javaClass.simpleName})")
+    }
+  }
+
+  /**
    * Handles Android's native `OnPrimaryClipChangedListener` callback while backgrounded.
    * Returns `true` when Direct mode consumed the event (suppressing upstream's overlay-event path).
    */
@@ -96,6 +123,7 @@ internal object DirectClipboardEnhancer {
     observedVersion: String?,
     readClipboard: () -> Pair<AndroidClipSnapshot, String?>,
     onCaptured: (AndroidClipSnapshot) -> Unit,
+    onEmptyObserved: () -> Unit,
     onStateChanged: () -> Unit,
   ): Boolean {
     val (snapshot, version) = runCatching { readClipboard() }.getOrElse {
@@ -116,7 +144,17 @@ internal object DirectClipboardEnhancer {
       return true
     }
 
-    // `version == null` means `cm.primaryClip` returned null (either OS denied read or clipboard empty).
+    if (version == EMPTY_CLIPBOARD_VERSION) {
+      consecutiveNullCallbacks.set(0)
+      if (observedVersion != EMPTY_CLIPBOARD_VERSION || lastDirectVersion != EMPTY_CLIPBOARD_VERSION) {
+        lastDirectVersion = EMPTY_CLIPBOARD_VERSION
+        onEmptyObserved()
+        Log.d(TAG, "Direct background clip cleared (empty); baseline synced")
+      }
+      return isActive(app)
+    }
+
+    // `version == null` means `cm.primaryClip` returned null (OS denied read).
     if (isActive(app) && version == null) {
       val misses = consecutiveNullCallbacks.incrementAndGet()
       if (misses >= MAX_CONSECUTIVE_NULL_CALLBACKS) {
@@ -138,6 +176,7 @@ internal object DirectClipboardEnhancer {
     app: Context,
     clip: ClipData,
     allowWrite: ((String?) -> Boolean)?,
+    syncStaleBaseline: ((String) -> Boolean)? = null,
     onMainSync: ((() -> Boolean) -> Boolean),
     rememberWrite: (String?) -> Unit,
     onFallbackNeeded: () -> Unit,
@@ -149,7 +188,13 @@ internal object DirectClipboardEnhancer {
       val writeId = clip.markClipboardWrite()
       if (allowWrite != null) {
         val currentVersion = runCatching { androidClipboardVersion(cm.primaryClip) }.getOrNull()
-        if (!allowWrite(currentVersion)) return@onMainSync false
+        if (!allowWrite(currentVersion)) {
+          val resynced = currentVersion != null && syncStaleBaseline?.invoke(currentVersion) == true
+          if (!resynced || !allowWrite(currentVersion)) {
+            Log.i(TAG, "Direct background write deferred by allowWrite (current=${currentVersion?.take(24)})")
+            return@onMainSync false
+          }
+        }
       }
       val written = runCatching {
         cm.setPrimaryClip(clip)
@@ -167,6 +212,8 @@ internal object DirectClipboardEnhancer {
       consecutiveNullCallbacks.set(0)
       lastDirectVersion = verified
       rememberWrite(verified)
+      val mime = if (clip.description.mimeTypeCount > 0) clip.description.getMimeType(0) else "unknown"
+      Log.i(TAG, "Direct background write succeeded ($mime)")
       true
     }
     if (fallbackTriggered) {

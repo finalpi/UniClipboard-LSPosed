@@ -1049,6 +1049,31 @@ internal object UnicEngineHost {
       overlay.stopAll()
       shizukuController?.stopMonitoring()
       RestartNotifier.cancelShizukuUnavailable(app)
+      if (!isForeground && observedClipboardVersion == null) {
+        val eng = engine
+        if (eng != null) {
+          DirectClipboardEnhancer.seedBaselineIfNeeded(
+            app = app,
+            observedVersion = observedClipboardVersion,
+            readClipboard = { readAndroidClipboard(app) },
+            onEmptyBaseline = {
+              runCatching { ensureEmptyObservationBaseline(eng) }
+              observedClipboardVersion = EMPTY_CLIPBOARD_VERSION
+            },
+            onBaselineSnapshot = { snapshot, version ->
+              val result = runCatching {
+                observeClipSnapshot(app, eng, snapshot, explicit = false, baselineOnly = true)
+              }.getOrNull()
+              if (result != null) {
+                rememberClipboardRead(snapshot, version, result)
+              }
+              if (observedClipboardVersion == null) {
+                observedClipboardVersion = version
+              }
+            },
+          )
+        }
+      }
       resourceCollector?.recordStateSnapshot()
       resourceCollector?.onStateTransition(engine)
       return
@@ -1467,6 +1492,28 @@ internal object UnicEngineHost {
         deferred = !allowed
         allowed
       } else null
+      val syncStaleBaseline: ((String) -> Boolean)? = if (automatic && !startedInForeground) { version ->
+        val canResync = canWrite.get() &&
+          !isForeground &&
+          !shareSessionActive &&
+          receiptID !in shareReceipts &&
+          !baselineAfterShare &&
+          !(catchup && localClipboardChanged) &&
+          (observedClipboardVersion == null ||
+            version == EMPTY_CLIPBOARD_VERSION ||
+            (!catchup && version != observedClipboardVersion))
+        if (canResync) {
+          Log.i(
+            TAG,
+            "Resyncing stale background clipboard baseline before automatic write " +
+              "(was=${observedClipboardVersion?.take(24)}, now=${version.take(24)})",
+          )
+          observedClipboardVersion = version
+          true
+        } else {
+          false
+        }
+      } else null
       var imgPart: JSONObject? = null
       var txtPart: JSONObject? = null
       for (i in 0 until parts.length()) {
@@ -1497,7 +1544,7 @@ internal object UnicEngineHost {
           eng.exportPartToFile(leaseID, partID, destFile.canonicalPath)
         }
         val appliedFp = fileImageFingerprint(destFile)
-        applied = writeImageToClipboardAware(app, destFile, allowWrite)
+        applied = writeImageToClipboardAware(app, destFile, allowWrite, syncStaleBaseline)
         if (applied && observedClipboardVersion != null) {
           lastAppliedFingerprint = appliedFp
           lastObservedFingerprint = appliedFp
@@ -1510,7 +1557,7 @@ internal object UnicEngineHost {
         val text = JSONObject(previewJSON).optString("text", "")
         if (text.isNotEmpty()) {
           val appliedFp = "text:${sha256Hex(text.toByteArray(Charsets.UTF_8))}"
-          applied = writeTextToClipboardAware(app, text, allowWrite)
+          applied = writeTextToClipboardAware(app, text, allowWrite, syncStaleBaseline)
           if (applied && observedClipboardVersion != null) {
             lastAppliedFingerprint = appliedFp
             lastObservedFingerprint = appliedFp
@@ -1726,6 +1773,7 @@ internal object UnicEngineHost {
     app: Context,
     text: String,
     allowWrite: ((String?) -> Boolean)? = null,
+    syncStaleBaseline: ((String) -> Boolean)? = null,
   ): Boolean {
     overlayController?.suppressLogcatBriefly()
     val clip = ClipData.newPlainText("Unic", text)
@@ -1734,6 +1782,7 @@ internal object UnicEngineHost {
           app = app,
           clip = clip,
           allowWrite = allowWrite,
+          syncStaleBaseline = syncStaleBaseline,
           onMainSync = { block -> onMainSync(block) },
           rememberWrite = ::rememberClipboardWrite,
           onFallbackNeeded = {
@@ -1761,6 +1810,7 @@ internal object UnicEngineHost {
     app: Context,
     destFile: File,
     allowWrite: ((String?) -> Boolean)? = null,
+    syncStaleBaseline: ((String) -> Boolean)? = null,
   ): Boolean {
     overlayController?.suppressLogcatBriefly()
     val contentUri = FileProvider.getUriForFile(app, "${app.packageName}.unic.fileprovider", destFile)
@@ -1770,6 +1820,7 @@ internal object UnicEngineHost {
           app = app,
           clip = clip,
           allowWrite = allowWrite,
+          syncStaleBaseline = syncStaleBaseline,
           onMainSync = { block -> onMainSync(block) },
           rememberWrite = ::rememberClipboardWrite,
           onFallbackNeeded = {
@@ -1938,6 +1989,15 @@ internal object UnicEngineHost {
             observedVersion = observedClipboardVersion,
             readClipboard = { readAndroidClipboard(app) },
             onCaptured = { snapshot -> handleBackgroundClipCaptured(app, snapshot) },
+            onEmptyObserved = {
+              observedClipboardVersion = EMPTY_CLIPBOARD_VERSION
+              engineScope.launch {
+                val eng = engine ?: return@launch
+                if (!isForeground && !shareSessionActive) {
+                  runCatching { ensureEmptyObservationBaseline(eng) }
+                }
+              }
+            },
             onStateChanged = {
               engineScope.launch {
                 reconcileBackgroundMonitors(app)
